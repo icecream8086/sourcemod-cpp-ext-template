@@ -6,6 +6,7 @@ A reusable template for SourceMod C++ extensions with:
 - **CMake** build (extension target + host-side tests/bench),
 - **runtime ISA dispatch** (CPUID detection + function pointers + scalar fallback),
 - **fool-proof C++ API** (bool-returning primitives, null/overflow guards, static ABI assertions),
+- **bounded async logging** (`template_ext::AsyncLog`: game thread only enqueues, a worker owns all file I/O; discard-new instead of blocking),
 - **destructive smoke tests** (unsupported ISA paths, edge sizes, forced scalar, disabled-AVX2 build, sanitizers),
 - **Z3 formal checks** for dispatch safety, completeness and algorithm invariants,
 - **vendored header-only wheels** (radix heap, robin_hood, nanobench; ska_sort reference),
@@ -24,7 +25,7 @@ See `docs/ISA.md` for ISA/ABI rules and `AGENTS.md` for the contribution/DoD che
 ```text
 include/template_ext/     public headers + contracts + static assertions
 src/extension.cpp         SourceMod extension glue (optional target)
-src/base/                 scalar reference implementations
+src/base/                 scalar reference implementations + async_log.cpp
 src/isa/avx2/             ISA variants (target attribute, not global -mavx2)
 src/dispatch.cpp          CPUID detection + selection rule
 spec/                     human-readable contracts / invariants
@@ -32,8 +33,12 @@ verify/                   Z3 models (dispatch, completeness, distance, sorting)
 tests/                    host-side tests + destructive smoke tests
 bench/                    nanobench benchmark
 third_party/              vendored header-only wheels
+docs/ASYNC-LOGGING.md     bounded worker-thread logging rules
 docs/ISA.md               ISA/ABI rules
+docs/ABI.md               extension ABI/load gate
+docs/ADAPTER.md           SourceMod adapter pitfalls (SDKHooks/timer/EntRef)
 cmake/check_glibc.cmake   GLIBC ceiling check
+scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
 ```
 
 ## Quick start (host only)
@@ -69,7 +74,6 @@ cmake --build build --target verify
 ## API fool-proofing
 
 The primitive returns `bool` and validates its arguments:
-
 ```cpp
 using DistanceBatchFn = bool (*)(...);
 
@@ -78,6 +82,26 @@ bool ValidDistanceBatch(...);   // rejects nulls (count>0) and count*3 overflow
 
 Implementations return `false` instead of crashing on invalid input; the
 extension native maps `false` to `0`.
+
+## Async logging
+
+`template_ext::AsyncLog` keeps file I/O off the game thread. Build it as a
+separate target (or add `src/base/async_log.cpp` to your extension) and read
+`docs/ASYNC-LOGGING.md` before using it.
+
+```cpp
+template_ext::AsyncLog log;
+template_ext::AsyncLogConfig cfg;
+cfg.path = ".../logs/myext.log";
+cfg.queue_size = 8192;
+if (log.Start(cfg))
+    log.Info("probe: selected=avx2");
+...
+log.Stop();   // join worker in SDK_OnUnload
+```
+
+Do **not** call global `spdlog::info()` from game-thread code; that is a
+synchronous sink and defeats the queue.
 
 ## Build the extension
 
@@ -90,7 +114,13 @@ cmake -S . -B build32 \
   -DTEMPLATE_GLIBC_MAX=2.31
 cmake --build build32 --target template_ext -j
 cmake --build build32 --target check_glibc
+cmake --build build32 --target check_abi
 ```
+
+`check_abi` is the load gate: static libstdc++, no `CXXABI_*`, explicit
+`libtier0_srv.so`/`libvstdlib_srv.so`, and GLIBC ceiling. Compiling is not
+enough; an extension that fails this gate is rejected by the game server.
+See `docs/ABI.md`.
 
 The output is `template.ext.2.l4d2.so` (32-bit i386) with
 `-static-libgcc -static-libstdc++` and `--strip-debug`.

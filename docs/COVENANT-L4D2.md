@@ -28,7 +28,7 @@ ctest --test-dir build-strict --output-on-failure
 |---|---|
 | 编译期拉满 | `clang++-strict`：`-std=c++20 -Xclang -fexperimental-lifetime-safety -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -Werror` |
 | lifetime 注解 | `#include <strict/lifetime.hpp>`，返回引用/指针且寿命挂在入参或 `*this` 上 → `STRICT_LIFETIMEBOUND` |
-| 线程安全 | 后台线程只入队；回主线程再调 SM/引擎 API |
+| 线程安全 | 后台线程只入队；回主线程再调 SM/引擎 API；文件日志走 `template_ext::AsyncLog`，worker 只做 sink |
 | 地址不硬编码 | 按名/签名+相对偏移+BuildID 校验；多候选，防误命中 |
 | 32 位天花板 | edict 2048、用户态 2–3GB，不可突破；摸到就进程外方案 |
 | 性能 | hook 后仅入队；事件驱动零轮询；日志绕 `-condebug` |

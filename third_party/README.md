@@ -12,7 +12,7 @@ Only header-only libraries are allowed (no new shared objects / GLIBC symbols).
 | `readerwriterqueue/` | https://github.com/cameron314/readerwriterqueue | Simplified BSD | 主线程↔后台线程无锁队列 | 已编译 smoke，未接入业务 |
 | `spscqueue/` | https://github.com/rigtorp/SPSCQueue | MIT | SPSC 队列备选 | 已编译 smoke，未接入业务 |
 | `tinyfsm/` | https://github.com/digint/tinyfsm | MIT | 轻量状态机 | 已编译 smoke，未接入业务 |
-| `spdlog/` | https://github.com/gabime/spdlog | MIT | 异步/多 sink 日志 | 已编译 smoke，未接入业务 |
+| `spdlog/` | https://github.com/gabime/spdlog | MIT | 异步/多 sink 日志 | **已接入** `template_ext::AsyncLog`（worker 线程写文件，队列满丢弃） |
 
 ## 为什么是这几个
 

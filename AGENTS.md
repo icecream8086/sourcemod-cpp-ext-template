@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本仓是 **SourceMod C++ 扩展模板**，供后续扩展复用（32/64 位、L4D2 与其他 SM 游戏）。修改前先读 `docs/ISA.md` 与 `README.md`。
+本仓是 **SourceMod C++ 扩展模板**，供后续扩展复用（32/64 位、L4D2 与其他 SM 游戏）。修改前先读 `docs/ISA.md`、`docs/ABI.md` 与 `README.md`；接引擎/SDKHooks 前读 `docs/ADAPTER.md`。
 
 ## 快速命令
 
@@ -32,18 +32,23 @@ cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failu
 cmake -S . -B build32 -DSM_SDK_DIR=... -DHL2SDK_DIR=... -DMMSOURCE_DIR=... -DTEMPLATE_ARCH=32
 cmake --build build32 --target template_ext
 cmake --build build32 --target check_glibc
+cmake --build build32 --target check_abi
 ```
+
+L4D2 服务器是 SM 1.12：用 1.12 头文件并设 `-DTEMPLATE_SM_API_MAX=8`；
+master 头文件会生成 extension API 11，服务器直接拒载。
 
 ## 不允许做的事
 
-1. **不要**加全局 `-mavx2` / `-march=native`（CMake 拦截显式 flag；发行版默认可能仍是 x86-64-v3，发布构建请用老基线容器）；
+1. **不要**加全局 `-mavx2` / `-march=native`（CMake 拦截显式 flag；发行版默认可能仍是 x86-64-v3，发布构建请用目标基线工具链）；
 2. **不要**在业务代码直接调用 `DistanceBatchAVX2` 等 ISA 函数——只能通过 `SelectDistanceBatchFn`；
 3. **不要**删除标量实现或让它与 ISA 版本不一致；
 4. **不要**写"假定输入一定合法"的 API：新原语必须返回 `bool` 并用 `Valid*` 守卫空指针/乘法溢出；
 5. **不要**跳过 smoke / sanitizer / verify 就提交；
 6. **不要**在热路径里反复 `cpuid`/`__builtin_cpu_supports`；
-7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，CI 两边都跑；
+7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native 与 32 位构建都跑；
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
+9. **不要**在游戏线程直接使用同步日志（`spdlog::info`、直接文件 `fopen/fprintf`）；需要文件日志用 `template_ext::AsyncLog`，worker 不调 SM/引擎 API，见 `docs/ASYNC-LOGGING.md`；
 
 ## 新增原语 / ISA 变体
 
@@ -63,11 +68,13 @@ cmake --build build32 --target check_glibc
 - [ ] 非法输入返回 `false`，不崩（null、超大 count）
 - [ ] `ctest -L smoke` 通过
 - [ ] `ctest`（sanitizer 构建）通过
+- [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build --target verify` 通过（L1–L4）
 - [ ] `TEMPLATE_ARCH=32` 与 native 构建都通过
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
-- [ ] 扩展目标 `check_glibc` 通过（如构建）
+- [ ] 扩展目标 `check_glibc`、`check_abi` 通过（如构建）
+- [ ] 发布前做过一次真实 srcds 加载（`sm exts list` 无 `<FAILED>`）
 - [ ] 日志能看出探测结果与实际选择
 - [ ] 文档/AGENTS 同步
 

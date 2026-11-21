@@ -4,7 +4,9 @@
 
 namespace
 {
-class TemplateExtension final : public ISourceMod
+extern sp_nativeinfo_t g_Natives[];
+
+class TemplateExtension final : public SDKExtension
 {
 public:
     bool SDK_OnLoad(char *error, size_t maxlen, bool late) override
@@ -18,13 +20,13 @@ public:
                           "[template] isa: sse4.2=%d avx2=%d osxsave=%d",
                           features.sse42, features.avx2, features.osxsave);
 
-        CreateNative("Template_Distance", &TemplateExtension::Native_Distance);
+        sharesys->AddNatives(myself, g_Natives);
         return true;
     }
 
     void SDK_OnUnload() override {}
 
-private:
+public:
     static cell_t Native_Distance(IPluginContext *, const cell_t *params)
     {
         const float ax[1] = {sp_ctof(params[1])};
@@ -41,6 +43,11 @@ private:
             return 0;
         return sp_ftoc(out);
     }
+};
+
+sp_nativeinfo_t g_Natives[] = {
+    {"Template_Distance", TemplateExtension::Native_Distance},
+    {nullptr, nullptr},
 };
 
 TemplateExtension g_TemplateExtension;

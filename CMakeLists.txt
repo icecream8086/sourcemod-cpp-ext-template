@@ -11,12 +11,16 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(TEMPLATE_BUILD_EXTENSION "Build the SourceMod extension target (needs SM/HL2 SDK)" ON)
 option(TEMPLATE_BUILD_TESTS "Build host-side tests" ON)
 option(TEMPLATE_BUILD_BENCH "Build host-side benchmark" ON)
+option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
 option(TEMPLATE_DISABLE_AVX2 "Compile the AVX2 variant as scalar fallback" OFF)
 option(TEMPLATE_ALLOW_UNSAFE_ISA_FLAGS "Allow -march=native/-mavx* in global flags" OFF)
 option(TEMPLATE_WERROR "Treat host-side warnings as errors" ON)
 set(TEMPLATE_SANITIZE "" CACHE STRING "Host-side sanitizers, e.g. address,undefined")
 set(TEMPLATE_ARCH "native" CACHE STRING "Target arch: native | 32 | 64")
 set(TEMPLATE_GLIBC_MAX "2.31" CACHE STRING "Maximum allowed GLIBC symbol version")
+option(TEMPLATE_STATIC_LIBSTDCXX "Link libstdc++ statically (recommended for game extensions)" ON)
+set(TEMPLATE_SM_API_MAX "0" CACHE STRING
+    "Reject SM headers whose extension API exceeds this (0 = disabled; L4D2/SM1.12 = 8)")
 
 set(SM_SDK_DIR "" CACHE PATH "SourceMod source tree (contains public/ and sourcepawn/)")
 set(HL2SDK_DIR "" CACHE PATH "hl2sdk-l4d2 source tree")
@@ -76,6 +80,16 @@ add_library(template_base STATIC
     src/isa/avx2/distance_avx2.cpp)
 target_include_directories(template_base PUBLIC include)
 template_warnings(template_base)
+
+# Reusable asynchronous file logger. It is a separate target so an extension
+# that does not log does not pull in std::thread/spdlog/ABI requirements.
+add_library(template_async_log STATIC src/base/async_log.cpp)
+target_include_directories(template_async_log
+    PUBLIC include
+    SYSTEM PRIVATE third_party/spdlog/include)
+target_link_libraries(template_async_log PUBLIC pthread)
+target_compile_options(template_async_log PRIVATE -pthread)
+template_warnings(template_async_log)
 if(TEMPLATE_DISABLE_AVX2)
     target_compile_definitions(template_base PRIVATE TEMPLATE_DISABLE_AVX2=1)
 endif()
@@ -109,6 +123,11 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(third_party_tests PRIVATE pthread)
     template_warnings(third_party_tests)
     add_test(NAME third_party COMMAND third_party_tests)
+
+    add_executable(async_log_tests tests/test_async_log.cpp)
+    target_link_libraries(async_log_tests PRIVATE template_async_log)
+    template_warnings(async_log_tests)
+    add_test(NAME async_log COMMAND async_log_tests)
 
     add_custom_target(check_isa
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/audit_isa.sh
@@ -148,14 +167,70 @@ if(TEMPLATE_BUILD_EXTENSION)
         NO_DEFAULT_PATH)
 
     if(SM_SDK_HEADER AND HL2SDK_HEADER AND MMSOURCE_HEADER)
+        if(TEMPLATE_SM_API_MAX GREATER 0 AND EXISTS "${SM_SDK_DIR}/public/IExtensionSys.h")
+            file(STRINGS "${SM_SDK_DIR}/public/IExtensionSys.h" _sm_api_lines
+                REGEX "^#define[ \t]+SMINTERFACE_EXTENSIONAPI_VERSION[ \t]+[0-9]+")
+            if(_sm_api_lines)
+                list(GET _sm_api_lines 0 _sm_api_line)
+                string(REGEX MATCH "[0-9]+" _sm_api_version "${_sm_api_line}")
+                if(_sm_api_version GREATER TEMPLATE_SM_API_MAX)
+                    message(FATAL_ERROR
+                        "SourceMod SDK extension API ${_sm_api_version} exceeds "
+                        "TEMPLATE_SM_API_MAX=${TEMPLATE_SM_API_MAX}.\n"
+                        "Use headers matching the target server (L4D2/SM1.12 needs 1.12 headers), "
+                        "or raise TEMPLATE_SM_API_MAX only if you know the server supports it.")
+                endif()
+            else()
+                message(WARNING "Could not parse SMINTERFACE_EXTENSIONAPI_VERSION from "
+                                "${SM_SDK_DIR}/public/IExtensionSys.h")
+            endif()
+        endif()
+
+        set(TEMPLATE_STDCXX_FLAG "")
+        if(TEMPLATE_STATIC_LIBSTDCXX)
+            set(_template_stdcxx_arch_flag "")
+            if(TEMPLATE_ARCH STREQUAL "32")
+                set(_template_stdcxx_arch_flag "-m32")
+            elseif(TEMPLATE_ARCH STREQUAL "64")
+                set(_template_stdcxx_arch_flag "-m64")
+            endif()
+            execute_process(
+                COMMAND ${CMAKE_CXX_COMPILER} ${_template_stdcxx_arch_flag} -print-file-name=libstdc++.a
+                OUTPUT_VARIABLE _template_stdcxx_a
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+            if(NOT IS_ABSOLUTE "${_template_stdcxx_a}" OR NOT EXISTS "${_template_stdcxx_a}")
+                file(GLOB _template_stdcxx_candidates
+                    "/usr/lib/gcc/*/*/${TEMPLATE_ARCH}/libstdc++.a"
+                    "/usr/lib/gcc/*/*/libstdc++.a")
+                if(_template_stdcxx_candidates)
+                    list(GET _template_stdcxx_candidates 0 _template_stdcxx_a)
+                endif()
+            endif()
+            if(IS_ABSOLUTE "${_template_stdcxx_a}" AND EXISTS "${_template_stdcxx_a}")
+                get_filename_component(_template_stdcxx_dir "${_template_stdcxx_a}" DIRECTORY)
+                list(APPEND TEMPLATE_STDCXX_FLAG "-static-libstdc++" "-L${_template_stdcxx_dir}")
+            else()
+                message(FATAL_ERROR
+                    "TEMPLATE_STATIC_LIBSTDCXX=ON but libstdc++.a was not found.\n"
+                    "Install the 32-bit static C++ runtime (e.g. libstdc++-static.i686), "
+                    "or set TEMPLATE_STATIC_LIBSTDCXX=OFF explicitly (NOT recommended for L4D2).")
+            endif()
+        endif()
+
         add_library(template_ext SHARED
             src/extension.cpp
             src/dispatch.cpp
             src/base/distance_scalar.cpp
             src/isa/avx2/distance_avx2.cpp)
+        if(TEMPLATE_EXT_ASYNC_LOG)
+            target_sources(template_ext PRIVATE src/base/async_log.cpp)
+        endif()
         target_include_directories(template_ext PRIVATE
             include
+            src
             "${SM_SDK_DIR}/public"
+            "${SM_SDK_DIR}/public/amtl"
             "${SM_SDK_DIR}/public/sourcepawn"
             "${SM_SDK_DIR}/sourcepawn/include"
             "${MMSOURCE_DIR}/core"
@@ -164,14 +239,31 @@ if(TEMPLATE_BUILD_EXTENSION)
             "${HL2SDK_DIR}/public/engine"
             "${HL2SDK_DIR}/public/tier1"
             "${HL2SDK_DIR}/public/game/server")
+        if(TEMPLATE_EXT_ASYNC_LOG)
+            target_include_directories(template_ext SYSTEM PRIVATE
+                third_party/spdlog/include)
+        endif()
         target_compile_options(template_ext PRIVATE
-            ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden
-            -static-libgcc -static-libstdc++)
+            ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -static-libgcc -pthread
+            ${TEMPLATE_STDCXX_FLAG})
         target_link_options(template_ext PRIVATE
-            ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc -static-libstdc++
-            -Wl,--strip-debug)
+            ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
+            -pthread -Wl,--strip-debug)
         target_link_directories(template_ext PRIVATE "${HL2SDK_DIR}/lib/linux")
-        target_link_libraries(template_ext PRIVATE tier1 dl m pthread)
+        if(EXISTS "${HL2SDK_DIR}/lib/linux/tier1_i486.a")
+            target_link_libraries(template_ext PRIVATE
+                "${HL2SDK_DIR}/lib/linux/tier1_i486.a" dl m pthread)
+        else()
+            target_link_libraries(template_ext PRIVATE tier1 dl m pthread)
+        endif()
+        # Tier0/vstdlib are provided by the game; explicit NEEDED entries keep
+        # ConColorMsg/ConMsg resolvable when the extension loads.
+        foreach(_tier_lib tier0_srv vstdlib_srv)
+            if(EXISTS "${HL2SDK_DIR}/lib/linux/lib${_tier_lib}.so")
+                target_link_libraries(template_ext PRIVATE
+                    "${HL2SDK_DIR}/lib/linux/lib${_tier_lib}.so")
+            endif()
+        endforeach()
         set_target_properties(template_ext PROPERTIES
             PREFIX "" OUTPUT_NAME "template.ext.2.l4d2")
 
@@ -182,6 +274,17 @@ if(TEMPLATE_BUILD_EXTENSION)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_glibc.cmake
             DEPENDS template_ext
             COMMENT "Checking GLIBC symbol ceiling")
+
+        if(TEMPLATE_ARCH STREQUAL "32" OR TEMPLATE_ARCH STREQUAL "64")
+            set(_template_abi_arch "${TEMPLATE_ARCH}")
+        else()
+            set(_template_abi_arch "auto")
+        endif()
+        add_custom_target(check_abi
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_abi.sh
+                $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX}
+            DEPENDS template_ext
+            COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
     else()
         message(STATUS "SM/HL2/MM SDK not found - extension target skipped "
                        "(set SM_SDK_DIR/HL2SDK_DIR/MMSOURCE_DIR)")
