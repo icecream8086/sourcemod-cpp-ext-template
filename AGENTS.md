@@ -26,6 +26,12 @@ cmake -S . -B build-strict \
 cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failure
 ```
 
+Lifetime safety（clang 21 才支持；Debian 12 发布镜像会跳过）：
+
+```bash
+bash scripts/check-lifetime.sh
+```
+
 扩展目标（需要 SM/HL2 SDK；只有定义 SMEXT_CONF_METAMOD 的扩展才需要 MM SDK）：
 
 ```bash
@@ -75,6 +81,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `cmake --build build --target verify` 通过（L1–L4）
 - [ ] `TEMPLATE_ARCH=32` 与 native 构建都通过
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
+- [ ] `bash scripts/check-lifetime.sh` 通过（Fedora clang 21；Debian 发布镜像不含此检查）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
 - [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建）
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号

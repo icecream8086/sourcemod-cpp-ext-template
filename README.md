@@ -175,3 +175,15 @@ SourceMod 只有当扩展 `.so` 旁边存在空的 `<name>.autoload` 时才会�
 
 模板默认 `-DTEMPLATE_EXT_AUTOLOAD=ON`，构建后会在输出目录生成 `template.autoload`；
 打包时请把扩展 `.so` 与对应 `.autoload` 一起带上。
+
+
+## Lifetime safety
+
+Debian 12 发布镜像的 clang 14 **不支持** `-fexperimental-lifetime-safety`，strict wrapper 会静默跳过。
+需要显式跑：
+
+```bash
+bash scripts/check-lifetime.sh   # Fedora clang 21 镜像，STRICT_REQUIRE_LIFETIME=1
+```
+
+`STRICT_REQUIRE_LIFETIME=1` 会让不支持的编译器直接失败，而不是悄悄跳过。

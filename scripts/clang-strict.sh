@@ -19,6 +19,10 @@ if printf 'int main(){return 0;}\n' | \
    "$CXX" -x c++ -std=c++20 -Xclang -fexperimental-lifetime-safety \
           -fsyntax-only - >/dev/null 2>&1; then
     FLAGS+=(-Xclang -fexperimental-lifetime-safety)
+elif [ "${STRICT_REQUIRE_LIFETIME:-0}" = "1" ]; then
+    echo "clang-strict: -fexperimental-lifetime-safety unsupported by $($CXX --version | head -1)" >&2
+    echo "clang-strict: Debian 12 (clang 14) cannot run this check; use clang 21 image" >&2
+    exit 1
 fi
 
 exec "$CXX" "${FLAGS[@]}" "$@"
