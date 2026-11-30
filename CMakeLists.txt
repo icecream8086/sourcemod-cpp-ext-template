@@ -117,6 +117,11 @@ if(TEMPLATE_BUILD_TESTS)
     add_test(NAME smoke_dispatch COMMAND smoke_dispatch)
     set_tests_properties(smoke_dispatch PROPERTIES LABELS "smoke;isa")
 
+    add_executable(template_path_tests tests/test_paths.cpp)
+    target_link_libraries(template_path_tests PRIVATE template_base)
+    template_warnings(template_path_tests)
+    add_test(NAME template_paths COMMAND template_path_tests)
+
     add_executable(smoke_edge tests/smoke_edge.cpp)
     target_link_libraries(smoke_edge PRIVATE template_base)
     template_warnings(smoke_edge)

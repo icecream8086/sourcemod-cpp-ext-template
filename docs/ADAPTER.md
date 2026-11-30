@@ -163,3 +163,23 @@ CreateInterface(INTERFACEVERSION_VENGINESERVER, nullptr);  // "VEngineServer022"
 - 静态库必须 `POSITION_INDEPENDENT_CODE ON`；
 - 扩展必须显式 `target_link_libraries(ext PRIVATE core)`；
 - 用 `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 让 `check_abi` 在构建期拦住漏链。
+
+
+## `BuildPath(Path_Game)` 的尾部分隔符
+
+`ISourceMod::BuildPath` 可能返回带尾部 `/` 的目录。直接 `parent_path()` 会得到
+**同一个游戏目录**，而不是 srcds 根目录：
+
+```text
+Path_Game = "/home/container/left4dead2/"
+parent_path() -> "/home/container/left4dead2"   // 错
+```
+
+模板提供 `include/template_ext/sourcemod_paths.h`：
+
+```cpp
+auto game = template_ext::StripTrailingSeparators(BuildPathString(Path_Game));
+auto root = game.parent_path();   // /home/container
+```
+
+凡是需要从 `Path_Game` 推导根目录/兄弟目录的代码，都先 strip 再取 parent。
