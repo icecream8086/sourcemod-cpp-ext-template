@@ -66,12 +66,21 @@ if readelf --version-info "$so" | grep -q 'CXXABI_'; then
     fail "CXXABI version symbols present; expected static libstdc++ (no libstdc++.so.6)"
 fi
 
+# SDKExtension's lifecycle/vtable comes from the SDK's smsdk_ext.cpp. If a
+# project forgets to compile it, the .so still links but sm exts load fails with
+# "undefined symbol: SDKExtension::OnExtensionLoad...". Always reject it.
+und_sdk=$(readelf -Ws "$so" 2>/dev/null || true)
+if grep -qE 'UND.*_ZN12SDKExtension' <<<"$und_sdk"; then
+    fail "unresolved SDKExtension symbols (link \${SM_SDK_DIR}/public/smsdk_ext.cpp)"
+fi
+
 # A shared library links successfully even with unresolved symbols; the server
 # then fails at dlopen ("undefined symbol: ..."). If the project provides a
 # regex (e.g. its C++ namespace), fail here instead of in production.
 if [[ -n "$und_pattern" ]]; then
-    if readelf -Ws "$so" 2>/dev/null | grep -qE "UND.*(${und_pattern})"; then
-        readelf -Ws "$so" 2>/dev/null | grep -E "UND.*(${und_pattern})" | head -5 >&2 || true
+    und_project=$(readelf -Ws "$so" 2>/dev/null || true)
+    if grep -qE "UND.*(${und_pattern})" <<<"$und_project"; then
+        grep -E "UND.*(${und_pattern})" <<<"$und_project" | head -5 >&2 || true
         fail "unresolved project-internal symbols (pattern: ${und_pattern})"
     fi
 fi
