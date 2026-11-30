@@ -26,7 +26,7 @@ cmake -S . -B build-strict \
 cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failure
 ```
 
-Lifetime safety（clang 21 才支持；Debian 12 发布镜像会跳过）：
+Lifetime safety（clang 21 才支持；Debian 12 发布镜像会跳过；约定与边界见 `docs/TOOLCHAIN-MATRIX.md`）：
 
 ```bash
 bash scripts/check-lifetime.sh

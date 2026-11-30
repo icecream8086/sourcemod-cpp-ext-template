@@ -187,3 +187,6 @@ bash scripts/check-lifetime.sh   # Fedora clang 21 镜像，STRICT_REQUIRE_LIFET
 ```
 
 `STRICT_REQUIRE_LIFETIME=1` 会让不支持的编译器直接失败，而不是悄悄跳过。
+
+
+工具链/“Fedora 检查、Debian 发布”的隐性约定见 [docs/TOOLCHAIN-MATRIX.md](docs/TOOLCHAIN-MATRIX.md)。
