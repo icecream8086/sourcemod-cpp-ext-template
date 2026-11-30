@@ -26,16 +26,18 @@ cmake -S . -B build-strict \
 cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failure
 ```
 
-扩展目标（需要 SM/HL2/MM SDK）：
+扩展目标（需要 SM/HL2 SDK；只有定义 SMEXT_CONF_METAMOD 的扩展才需要 MM SDK）：
 
 ```bash
-cmake -S . -B build32 -DSM_SDK_DIR=... -DHL2SDK_DIR=... -DMMSOURCE_DIR=... -DTEMPLATE_ARCH=32
+cmake -S . -B build32 -DSM_SDK_DIR=... -DHL2SDK_DIR=... -DTEMPLATE_ARCH=32
+# 若扩展定义 SMEXT_CONF_METAMOD，再加 -DMMSOURCE_DIR=... -DTEMPLATE_EXT_NEEDS_METAMOD=ON
 cmake --build build32 --target template_ext
 cmake --build build32 --target check_glibc
 cmake --build build32 --target check_abi
 ```
 
 L4D2 服务器是 SM 1.12：用 1.12 头文件并设 `-DTEMPLATE_SM_API_MAX=8`；
+C++ 标准用 `-DTEMPLATE_CXX_STANDARD=17|20`（20 需 clang；GCC12 + HL2SDK 有已知 ill-formed 构造）；
 master 头文件会生成 extension API 11，服务器直接拒载。
 
 ## 不允许做的事
@@ -74,6 +76,8 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
 - [ ] 扩展目标 `check_glibc`、`check_abi` 通过（如构建）
+- [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
+- [ ] 扩展不引用全局 `engine`；需要时用 `CreateInterface(INTERFACEVERSION_VENGINESERVER)`
 - [ ] 发布前做过一次真实 srcds 加载（`sm exts list` 无 `<FAILED>`）
 - [ ] 日志能看出探测结果与实际选择
 - [ ] 文档/AGENTS 同步

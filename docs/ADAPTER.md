@@ -130,3 +130,36 @@ native + 插件命令，避免在扩展加载阶段注册失败。
 - worker 不调用 SourceMod/引擎 API。
 
 详见 `docs/ASYNC-LOGGING.md`。不要直接调用全局 `spdlog::info()`：那是同步 sink。
+
+## 运行期 API 安全规则（2026-11-30，下游实战）
+
+### 不要引用全局 `engine`
+
+`smsdk_ext.h` 里的 `extern IVEngineServer *engine;` 只在定义 `SMEXT_CONF_METAMOD`
+的 target 中存在。普通 SourceMod 扩展引用它会在 `sm exts load` 时报：
+
+```text
+undefined symbol: engine
+```
+
+正确做法是从引擎模块取接口：
+
+```cpp
+CreateInterface(INTERFACEVERSION_VENGINESERVER, nullptr);  // "VEngineServer022"
+```
+
+注意版本宏是 **022**，手写 `"VEngineServer021"` 会拿到 null（且不会报错）。
+
+### `GetEntityCount()` 不是活实体数
+
+`IVEngineServer::GetEntityCount()` 返回 **edict 高水位 `num_edicts`**（`ED_Alloc` 维护），
+只增不减，不能当"当前实体数/空闲槽"用。需要真实占用时用
+`CGlobalEntityList::NumberOfEntities()`（`this+0x10018`，build-pinned，必须走 gamedata/版本校验）。
+
+### 静态库 + 扩展
+
+共享库允许未定义符号通过链接。若扩展依赖项目内的静态库（如 core/decide 层）：
+
+- 静态库必须 `POSITION_INDEPENDENT_CODE ON`；
+- 扩展必须显式 `target_link_libraries(ext PRIVATE core)`；
+- 用 `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 让 `check_abi` 在构建期拦住漏链。

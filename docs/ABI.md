@@ -47,3 +47,16 @@ sm exts list
 - `TEMPLATE_SM_API_MAX=0` 关闭检查；
 - L4D2 / SourceMod 1.12 用 `8`；
 - 头文件版本高于目标服务器时，CMake 配置阶段直接 `FATAL_ERROR`，而不是等服务器拒载。
+
+## 项目内部未解析符号（2026-11-30）
+
+`check_abi` 额外支持一个可选正则：
+
+```bash
+cmake ... -DTEMPLATE_ABI_UND_SYMBOL_PATTERN='MyProject|MyCore'
+cmake --build build32 --target check_abi
+```
+
+它检查 `readelf -Ws` 里是否还有 `UND` 且匹配该正则的符号。共享库链接阶段不会报错，
+只有 `sm exts load` 时才会 `undefined symbol`；下游已因此发布过两次坏包（`engine`、
+core 静态库的 vtable），建议每个项目都填自己的命名空间。

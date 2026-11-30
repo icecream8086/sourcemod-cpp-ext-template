@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(sourcemod_cpp_ext_template LANGUAGES CXX)
 
+set(TEMPLATE_CXX_STANDARD "17" CACHE STRING
+    "C++ standard for host code and the extension (17 | 20; 20 works with clang)")
 if(NOT CMAKE_CXX_STANDARD)
-    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD "${TEMPLATE_CXX_STANDARD}")
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -19,6 +21,10 @@ set(TEMPLATE_SANITIZE "" CACHE STRING "Host-side sanitizers, e.g. address,undefi
 set(TEMPLATE_ARCH "native" CACHE STRING "Target arch: native | 32 | 64")
 set(TEMPLATE_GLIBC_MAX "2.31" CACHE STRING "Maximum allowed GLIBC symbol version")
 option(TEMPLATE_STATIC_LIBSTDCXX "Link libstdc++ statically (recommended for game extensions)" ON)
+option(TEMPLATE_EXT_NEEDS_METAMOD
+    "Extension defines SMEXT_CONF_METAMOD and therefore needs metamod-source headers" OFF)
+set(TEMPLATE_ABI_UND_SYMBOL_PATTERN "" CACHE STRING
+    "Regex of project-internal symbols that must be resolved in the extension (empty = off)")
 set(TEMPLATE_SM_API_MAX "0" CACHE STRING
     "Reject SM headers whose extension API exceeds this (0 = disabled; L4D2/SM1.12 = 8)")
 
@@ -162,11 +168,14 @@ if(TEMPLATE_BUILD_EXTENSION)
     find_path(HL2SDK_HEADER tier1.h
         PATHS "${HL2SDK_DIR}/public/tier1" "${HL2SDK_DIR}/public"
         NO_DEFAULT_PATH)
-    find_path(MMSOURCE_HEADER ISmmPlugin.h
-        PATHS "${MMSOURCE_DIR}/core" "${MMSOURCE_DIR}/core/sourcehook"
-        NO_DEFAULT_PATH)
+    if(TEMPLATE_EXT_NEEDS_METAMOD)
+        find_path(MMSOURCE_HEADER ISmmPlugin.h
+            PATHS "${MMSOURCE_DIR}/core" "${MMSOURCE_DIR}/core/sourcehook"
+            NO_DEFAULT_PATH)
+    endif()
 
-    if(SM_SDK_HEADER AND HL2SDK_HEADER AND MMSOURCE_HEADER)
+    if(SM_SDK_HEADER AND HL2SDK_HEADER AND
+       (NOT TEMPLATE_EXT_NEEDS_METAMOD OR MMSOURCE_HEADER))
         if(TEMPLATE_SM_API_MAX GREATER 0 AND EXISTS "${SM_SDK_DIR}/public/IExtensionSys.h")
             file(STRINGS "${SM_SDK_DIR}/public/IExtensionSys.h" _sm_api_lines
                 REGEX "^#define[ \t]+SMINTERFACE_EXTENSIONAPI_VERSION[ \t]+[0-9]+")
@@ -226,26 +235,29 @@ if(TEMPLATE_BUILD_EXTENSION)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_sources(template_ext PRIVATE src/base/async_log.cpp)
         endif()
-        target_include_directories(template_ext PRIVATE
-            include
-            src
+        target_include_directories(template_ext PRIVATE include src)
+        # SDK / third-party headers are not ours to fix: keep them out of the
+        # project's warning profile (template rule: SDK code is -isystem).
+        target_include_directories(template_ext SYSTEM PRIVATE
             "${SM_SDK_DIR}/public"
             "${SM_SDK_DIR}/public/amtl"
             "${SM_SDK_DIR}/public/sourcepawn"
             "${SM_SDK_DIR}/sourcepawn/include"
-            "${MMSOURCE_DIR}/core"
-            "${MMSOURCE_DIR}/core/sourcehook"
             "${HL2SDK_DIR}/public"
             "${HL2SDK_DIR}/public/engine"
             "${HL2SDK_DIR}/public/tier1"
             "${HL2SDK_DIR}/public/game/server")
+        if(TEMPLATE_EXT_NEEDS_METAMOD)
+            target_include_directories(template_ext SYSTEM PRIVATE
+                "${MMSOURCE_DIR}/core"
+                "${MMSOURCE_DIR}/core/sourcehook")
+        endif()
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_include_directories(template_ext SYSTEM PRIVATE
                 third_party/spdlog/include)
         endif()
         target_compile_options(template_ext PRIVATE
-            ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -static-libgcc -pthread
-            ${TEMPLATE_STDCXX_FLAG})
+            ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -pthread)
         target_link_options(template_ext PRIVATE
             ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
             -pthread -Wl,--strip-debug)
@@ -282,7 +294,7 @@ if(TEMPLATE_BUILD_EXTENSION)
         endif()
         add_custom_target(check_abi
             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_abi.sh
-                $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX}
+                $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
             DEPENDS template_ext
             COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
     else()

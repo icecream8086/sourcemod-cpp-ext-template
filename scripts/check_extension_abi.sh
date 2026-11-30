@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Post-link ABI gate for SourceMod extensions.
 #
-# Usage: check_extension_abi.sh <extension.so> [arch|auto] [glibc_max]
+# Usage: check_extension_abi.sh <extension.so> [arch|auto] [glibc_max] [und_pattern]
 #   arch:       32 | 64 | auto (default: auto)
 #   glibc_max:  e.g. 2.31 (optional)
+#   und_pattern: regex of project-internal symbols that must be resolved (optional)
 #
 # Fails when the artifact would be rejected by the game server boot:
 #   - wrong ELF class
@@ -12,9 +13,10 @@
 #   - GLIBC symbol version above the target ceiling
 set -euo pipefail
 
-so="${1:?usage: $0 <extension.so> [arch|auto] [glibc_max]}"
+so="${1:?usage: $0 <extension.so> [arch|auto] [glibc_max] [und_pattern]}"
 arch="${2:-auto}"
 glibc_max="${3:-}"
+und_pattern="${4:-}"
 
 fail() { printf 'ABI FAIL: %s\n' "$*" >&2; exit 1; }
 note() { printf 'ABI: %s\n' "$*"; }
@@ -62,6 +64,16 @@ fi
 # A statically linked C++ runtime should not expose undefined CXXABI symbols.
 if readelf --version-info "$so" | grep -q 'CXXABI_'; then
     fail "CXXABI version symbols present; expected static libstdc++ (no libstdc++.so.6)"
+fi
+
+# A shared library links successfully even with unresolved symbols; the server
+# then fails at dlopen ("undefined symbol: ..."). If the project provides a
+# regex (e.g. its C++ namespace), fail here instead of in production.
+if [[ -n "$und_pattern" ]]; then
+    if readelf -Ws "$so" 2>/dev/null | grep -qE "UND.*(${und_pattern})"; then
+        readelf -Ws "$so" 2>/dev/null | grep -E "UND.*(${und_pattern})" | head -5 >&2 || true
+        fail "unresolved project-internal symbols (pattern: ${und_pattern})"
+    fi
 fi
 
 note "OK"
