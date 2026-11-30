@@ -34,10 +34,11 @@ cmake -S . -B build32 -DSM_SDK_DIR=... -DHL2SDK_DIR=... -DTEMPLATE_ARCH=32
 cmake --build build32 --target template_ext
 cmake --build build32 --target check_glibc
 cmake --build build32 --target check_abi
+cmake --build build32 --target check_package
 ```
 
 L4D2 服务器是 SM 1.12：用 1.12 头文件并设 `-DTEMPLATE_SM_API_MAX=8`；
-C++ 标准用 `-DTEMPLATE_CXX_STANDARD=17|20`（20 需 clang；GCC12 + HL2SDK 有已知 ill-formed 构造）；
+C++ 标准默认 20（`-DTEMPLATE_CXX_STANDARD=17|20` 可切；GCC12 + HL2SDK 有已知 ill-formed 构造，用 clang）；
 master 头文件会生成 extension API 11，服务器直接拒载。
 
 ## 不允许做的事
@@ -75,7 +76,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `TEMPLATE_ARCH=32` 与 native 构建都通过
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
-- [ ] 扩展目标 `check_glibc`、`check_abi` 通过（如构建）
+- [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建）
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
 - [ ] 扩展不引用全局 `engine`；需要时用 `CreateInterface(INTERFACEVERSION_VENGINESERVER)`
 - [ ] 发布包包含 `<name>.autoload`（否则插件先加载会报 Native not found）

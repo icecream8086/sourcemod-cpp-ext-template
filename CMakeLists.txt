@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(sourcemod_cpp_ext_template LANGUAGES CXX)
 
-set(TEMPLATE_CXX_STANDARD "17" CACHE STRING
+set(TEMPLATE_CXX_STANDARD "20" CACHE STRING
     "C++ standard for host code and the extension (17 | 20; 20 works with clang)")
 if(NOT CMAKE_CXX_STANDARD)
     set(CMAKE_CXX_STANDARD "${TEMPLATE_CXX_STANDARD}")
@@ -248,6 +248,10 @@ if(TEMPLATE_BUILD_EXTENSION)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_sources(template_ext PRIVATE src/base/async_log.cpp)
         endif()
+        # The extension is C++20 like the downstream projects, and gets the
+        # same warning profile as host code (SDK headers stay -isystem).
+        target_compile_features(template_ext PRIVATE cxx_std_20)
+        template_warnings(template_ext)
         target_include_directories(template_ext PRIVATE include src)
         # SDK / third-party headers are not ours to fix: keep them out of the
         # project's warning profile (template rule: SDK code is -isystem).
@@ -320,6 +324,12 @@ if(TEMPLATE_BUILD_EXTENSION)
                 $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
             DEPENDS template_ext
             COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
+
+        add_custom_target(check_package
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_artifacts.sh
+                $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
+            DEPENDS template_ext
+            COMMENT "Checking extension artifact + autoload + ABI")
     else()
         message(STATUS "SM/HL2/MM SDK not found - extension target skipped "
                        "(set SM_SDK_DIR/HL2SDK_DIR/MMSOURCE_DIR)")
