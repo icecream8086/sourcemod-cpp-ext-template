@@ -70,8 +70,8 @@ fi
 # project forgets to compile it, the .so still links but sm exts load fails with
 # "undefined symbol: SDKExtension::OnExtensionLoad...". Always reject it.
 und_sdk=$(readelf -Ws "$so" 2>/dev/null || true)
-if grep -qE 'UND.*_ZN12SDKExtension' <<<"$und_sdk"; then
-    fail "unresolved SDKExtension symbols (link \${SM_SDK_DIR}/public/smsdk_ext.cpp)"
+if grep -qE 'UND.*(_ZN12SDKExtension|playerhelpers|forwards|handlesys|gameconfs|timersys)' <<<"$und_sdk"; then
+    fail "unresolved SourceMod SDK symbols (link smsdk_ext.cpp and define SMEXT_ENABLE_* in smsdk_config.h)"
 fi
 
 # A shared library links successfully even with unresolved symbols; the server

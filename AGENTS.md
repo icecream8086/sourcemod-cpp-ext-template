@@ -79,6 +79,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
 - [ ] 扩展不引用全局 `engine`；需要时用 `CreateInterface(INTERFACEVERSION_VENGINESERVER)`
 - [ ] 发布包包含 `<name>.autoload`（否则插件先加载会报 Native not found）
+- [ ] 可选 SDK 接口宏（`SMEXT_ENABLE_*`）写在 `src/smsdk_config.h`，不写在 `extension.cpp`
 - [ ] 发布前做过一次真实 srcds 加载（`sm exts list` 无 `<FAILED>`）
 - [ ] 日志能看出探测结果与实际选择
 - [ ] 文档/AGENTS 同步

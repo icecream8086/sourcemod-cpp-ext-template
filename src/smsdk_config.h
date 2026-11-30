@@ -10,6 +10,17 @@
 #define SMEXT_CONF_DATESTRING __DATE__
 
 
+// Optional SourceMod SDK interfaces.
+// IMPORTANT: define these HERE, not in extension.cpp. smsdk_ext.cpp is a
+// separate translation unit and must see the same macros; otherwise symbols
+// such as playerhelpers/forwards are only declared and sm exts load fails.
+//
+// #define SMEXT_ENABLE_PLAYERHELPERS
+// #define SMEXT_ENABLE_FORWARDSYS
+// #define SMEXT_ENABLE_HANDLESYS
+// #define SMEXT_ENABLE_TIMERSYS
+// #define SMEXT_ENABLE_GAMECONF
+
 // Exposes the extension's main interface (required by SMEXT_LINK).
 // SourceMod resolves this symbol with dlsym(); the extension is built with
 // -fvisibility=hidden, so it must be explicitly exported.
