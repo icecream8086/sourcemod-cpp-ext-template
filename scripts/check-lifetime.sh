@@ -7,11 +7,12 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 image=${IMAGE:-localhost/sm-cc-strict:3}
+podman_cmd=${PODMAN_CMD:-podman}
 work=$(mktemp -d "${TMPDIR:-/tmp}/template-lifetime.XXXXXX")
 chmod 777 "$work"
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" || true' EXIT
 
-podman run --rm --network none --user 0 \
+$podman_cmd run --rm --network none --user 0 \
     -v "$here:/work:ro" -v "$work:/out" \
     -v anne-suite-ccache:/ccache -e CCACHE_DIR=/ccache \
     -e STRICT_REQUIRE_LIFETIME=1 \
