@@ -235,7 +235,11 @@ if(TEMPLATE_BUILD_EXTENSION)
             src/extension.cpp
             src/dispatch.cpp
             src/base/distance_scalar.cpp
-            src/isa/avx2/distance_avx2.cpp)
+            src/isa/avx2/distance_avx2.cpp
+            "${SM_SDK_DIR}/public/smsdk_ext.cpp")
+        # SDK glue is third-party code: keep -Werror for our sources only.
+        set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
+            PROPERTIES COMPILE_OPTIONS "-Wno-error")
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_sources(template_ext PRIVATE src/base/async_log.cpp)
         endif()
