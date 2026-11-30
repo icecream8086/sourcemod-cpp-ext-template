@@ -25,6 +25,10 @@ option(TEMPLATE_EXT_NEEDS_METAMOD
     "Extension defines SMEXT_CONF_METAMOD and therefore needs metamod-source headers" OFF)
 set(TEMPLATE_ABI_UND_SYMBOL_PATTERN "" CACHE STRING
     "Regex of project-internal symbols that must be resolved in the extension (empty = off)")
+set(TEMPLATE_EXT_AUTOLOAD_BASENAME "template" CACHE STRING
+    "Base name of the generated <name>.autoload file (SourceMod loads it before plugins)")
+option(TEMPLATE_EXT_AUTOLOAD
+    "Generate <name>.autoload next to the extension so SourceMod auto-loads it" ON)
 set(TEMPLATE_SM_API_MAX "0" CACHE STRING
     "Reject SM headers whose extension API exceeds this (0 = disabled; L4D2/SM1.12 = 8)")
 
@@ -278,6 +282,16 @@ if(TEMPLATE_BUILD_EXTENSION)
         endforeach()
         set_target_properties(template_ext PROPERTIES
             PREFIX "" OUTPUT_NAME "template.ext.2.l4d2")
+
+        # A SourceMod extension is only auto-loaded when an empty
+        # <name>.autoload sits next to the .so; otherwise plugins load first
+        # and report "Native ... was not found".
+        if(TEMPLATE_EXT_AUTOLOAD)
+            add_custom_command(TARGET template_ext POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E touch
+                    "$<TARGET_FILE_DIR:template_ext>/${TEMPLATE_EXT_AUTOLOAD_BASENAME}.autoload"
+                COMMENT "Creating ${TEMPLATE_EXT_AUTOLOAD_BASENAME}.autoload")
+        endif()
 
         add_custom_target(check_glibc
             COMMAND ${CMAKE_COMMAND}

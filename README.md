@@ -166,3 +166,12 @@ GPL-3.0 (matches the SourceMod/Anne ecosystem). Vendored headers keep their
 upstream licenses.
 
 See `verify/README.md` for what Z3 proves and what it does not.
+
+
+## 扩展自动加载
+
+SourceMod 只有当扩展 `.so` 旁边存在空的 `<name>.autoload` 时才会在启动阶段自动加载扩展；
+否则插件可能先加载并报 `Native ... was not found`。
+
+模板默认 `-DTEMPLATE_EXT_AUTOLOAD=ON`，构建后会在输出目录生成 `template.autoload`；
+打包时请把扩展 `.so` 与对应 `.autoload` 一起带上。
