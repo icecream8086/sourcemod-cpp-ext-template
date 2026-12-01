@@ -326,6 +326,7 @@ if(TEMPLATE_BUILD_EXTENSION)
             COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
 
         add_custom_target(check_package
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_abi.sh
             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_artifacts.sh
                 $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
             DEPENDS template_ext

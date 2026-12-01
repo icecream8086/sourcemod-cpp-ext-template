@@ -183,3 +183,15 @@ auto root = game.parent_path();   // /home/container
 ```
 
 凡是需要从 `Path_Game` 推导根目录/兄弟目录的代码，都先 strip 再取 parent。
+
+## Native `char[]` 参数
+
+SourcePawn 传的是本地地址，不是物理指针：
+
+```cpp
+char *buffer = template_ext::NativeString(context, params[1]);
+if (!buffer) return 0;
+```
+
+直接 `reinterpret_cast<char *>(params[1])` 会在 `snprintf`/`strlen` 里 SIGSEGV。
+`scripts/check_native_abi.sh` 是打包前门禁。

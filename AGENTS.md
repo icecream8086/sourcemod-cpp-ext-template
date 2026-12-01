@@ -84,6 +84,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `bash scripts/check-lifetime.sh` 通过（Fedora clang 21；Debian 发布镜像不含此检查）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
 - [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建）
+- [ ] 字符串 native 使用 `NativeString`，`check_native_abi.sh` 通过
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
 - [ ] 扩展不引用全局 `engine`；需要时用 `CreateInterface(INTERFACEVERSION_VENGINESERVER)`
 - [ ] 发布包包含 `<name>.autoload`（否则插件先加载会报 Native not found）
@@ -100,3 +101,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - 改了选择规则但没改 Z3 模型 → 证明与代码脱节；
 - 32 位下用 `size_t` 以外的宽度算 `count * 3` → 溢出；
 - 引入非 header-only 轮子 → 新增 `.so`/GLIBC 符号。
+
+## Native 字符串参数（2026-12-01）
+
+`char[]` native 参数是 SourcePawn 本地地址，**禁止** `reinterpret_cast<char *>(params[N])`；
+统一用 `template_ext::NativeString(context, params[N])`（内部 `LocalToPhysAddr`）。
+`scripts/check_native_abi.sh` 会扫描并拒绝直接强转，`check_package` 已包含该检查。
