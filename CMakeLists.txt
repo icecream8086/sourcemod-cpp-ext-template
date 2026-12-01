@@ -144,6 +144,12 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(async_log_tests)
     add_test(NAME async_log COMMAND async_log_tests)
 
+    add_executable(build_info_tests tests/test_build_info.cpp)
+    target_include_directories(build_info_tests PRIVATE include)
+    target_compile_features(build_info_tests PRIVATE cxx_std_20)
+    template_warnings(build_info_tests)
+    add_test(NAME build_info COMMAND build_info_tests)
+
     add_custom_target(check_isa
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/audit_isa.sh
                 $<TARGET_FILE:template_tests>
@@ -326,6 +332,7 @@ if(TEMPLATE_BUILD_EXTENSION)
             COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
 
         add_custom_target(check_package
+            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_engine_access.sh
             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_abi.sh
             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_artifacts.sh
                 $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"

@@ -58,6 +58,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native 与 32 位构建都跑；
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
 9. **不要**在游戏线程直接使用同步日志（`spdlog::info`、直接文件 `fopen/fprintf`）；需要文件日志用 `template_ext::AsyncLog`，worker 不调 SM/引擎 API，见 `docs/ASYNC-LOGGING.md`；
+10. **不要**硬编码引擎偏移/指针解引用；引擎数据必须走 gamedata + `template_ext::build_info::BuildIdMatches`，未知 build 返回 `-1`/`nullopt`，见 `docs/ENGINE-SAFETY.md`；
 
 ## 新增原语 / ISA 变体
 
@@ -85,6 +86,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
 - [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建）
 - [ ] 字符串 native 使用 `NativeString`，`check_native_abi.sh` 通过
+- [ ] 引擎数据经 gamedata + build id 门禁，`scripts/check_engine_access.sh` 通过
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
 - [ ] 扩展不引用全局 `engine`；需要时用 `CreateInterface(INTERFACEVERSION_VENGINESERVER)`
 - [ ] 发布包包含 `<name>.autoload`（否则插件先加载会报 Native not found）
