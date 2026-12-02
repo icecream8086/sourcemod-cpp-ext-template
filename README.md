@@ -149,6 +149,10 @@ Any ISA-accelerated extension must provide **L1 + L2 + L3 + L4**; a base
 implementation must provide **L1 + L4**. The Z3 models are spec-level (not
 bit-exact float models) — extend them when the contract needs it.
 
+All checks share `verify/z3_contract.py` (proof/refutation/exit-code harness).
+A new primitive only writes its model and `SPEC`; it does not re-implement
+solver setup. See `verify/README.md`.
+
 ## Vendored wheels
 
 | 库 | 用途 | License |

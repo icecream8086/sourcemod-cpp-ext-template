@@ -1,5 +1,35 @@
 # Z3 checks: what they prove, and what they do not
 
+## Shared harness
+
+All scripts import `verify/z3_contract.py`:
+
+```python
+from z3_contract import Checker
+
+c = Checker()
+c.prove("selection is total", Or(chosen == 0, chosen == 2))
+c.prove_implies("force implies scalar", [force], chosen == 0)
+c.reachable("stop is reachable", [arg2 == "stop"])
+c.unreachable("status stop needs quoting",
+              [arg2 == "status stop", Not(Contains(arg2, " "))])
+sys.exit(c.finish("my contract"))
+```
+
+Reusable: `prove`, `prove_implies`, `reachable`, `unreachable`, PASS/FAIL/INFO
+output, counterexample printing, exit code.
+
+Not reusable: the model itself, `SPEC` table, token grammar, side-effect sets.
+Those are the project contract and must stay next to the primitive.
+
+A new primitive only needs:
+
+1. encode `impl_*()` in Z3;
+2. write the `SPEC`/invariants;
+3. call `Checker` (see the existing four scripts);
+4. add nothing to `CMakeLists.txt` if the model is named `verify_<primitive>.py`
+   and listed in the `verify` target.
+
 ## What is checked
 
 | 文件 | 证明内容 |
