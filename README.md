@@ -34,6 +34,7 @@ verify/                   Z3 models (dispatch, completeness, distance, sorting)
 tests/                    host-side tests + destructive smoke tests
 bench/                    nanobench benchmark
 third_party/              vendored header-only wheels
+containers/dev/           standard development image (Clang 23 + 32-bit + sanitizers)
 docs/ASYNC-LOGGING.md     bounded worker-thread logging rules
 docs/ISA.md               ISA/ABI rules
 docs/ABI.md               extension ABI/load gate
@@ -43,6 +44,19 @@ scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
 ```
 
 ## Quick start (host only)
+
+```bash
+# standard toolchain (Debian 12 + Clang 23 + 32-bit + sanitizers + z3/qemu)
+bash scripts/build-dev-image.sh
+bash scripts/dev-shell.sh
+# inside the image: /work is this repository
+cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+Native host builds work too; the strict profile is the default when
+`clang++-strict` is in PATH:
 
 ```bash
 # strict profile is the default when clang++-strict is in PATH
@@ -68,7 +82,8 @@ cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failu
 
 If `clang++-strict` is absent, configure falls back to the host compiler with a
 visible warning: the strict flag set (lifetime + bounds checks) is then **not**
-active.
+active. GCC additionally emits a warning that it is not the supported compiler;
+the template's safety guarantees only apply to Clang 23.
 
 Formal checks (requires `pip install z3-solver`):
 

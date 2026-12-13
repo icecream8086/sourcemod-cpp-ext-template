@@ -15,7 +15,23 @@ safety + `-Wunsafe-buffer-usage`）；发布二进制仍用 Debian 12 的静态 
 - strict wrapper 会先探测 `-Wlifetime-safety`，不支持就**直接失败**，
   不再静默跳过；
 - 项目源码与 tests 开 `-Wunsafe-buffer-usage`，`-Werror` 全开；
+- **GCC 不受支持**：配置阶段只告警，且没有 lifetime/bounds 检查；
+  门禁与发布一律用 `clang++-strict`；
 - 发布镜像的编译器可以更老，但 lifetime/bounds 门禁必须在 Clang 23 上通过。
+
+## 标准镜像
+
+本地与 CI 使用同一个镜像（`containers/dev/Containerfile`）：
+
+```bash
+bash scripts/build-dev-image.sh     # 构建 localhost/sm-cpp-dev:23
+bash scripts/dev-shell.sh           # 进入 /work，仓库已挂载
+```
+
+镜像固定为 Debian 12 + Clang 23 + 32 位 multilib + compiler-rt（ASan/UBSan
+native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；不内置游戏 SDK，
+需要扩展目标时自行挂载 `SM_SDK_DIR` / `HL2SDK_DIR`。细节见
+`containers/dev/README.md`。
 
 ## 各门禁在哪里跑
 

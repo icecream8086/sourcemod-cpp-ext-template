@@ -1,0 +1,94 @@
+# Standard development image
+
+`containers/dev/Containerfile` defines the reproducible toolchain this template
+is developed and tested with. It is a **standard Debian image** built from
+pinned packages, not a hand-assembled layer of whatever happened to be on the
+machine.
+
+## What is inside
+
+| Component | Version / purpose |
+|---|---|
+| Base | `debian:12-slim` |
+| Clang | 23.1.8 (apt.llvm.org), `clang++-strict`, `lld-23` |
+| C++ | C++20, static + shared libstdc++, 32-bit via i386 multiarch (`libc6-dev:i386`, `libstdc++-12-dev:i386`); **no GCC** |
+| Sanitizers | compiler-rt 23: ASan/UBSan, native and `-m32` |
+| Build | CMake 3.25, Ninja 1.11, ccache (`/ccache` volume) |
+| Formatting/lint | `clang-format-23`, `clang-tidy-23` |
+| Formal | Python 3 + Z3 4.8 |
+| Degradation | `qemu-user` for `scripts/qemu_matrix.sh` |
+| Misc | git, binutils, file, zip/unzip |
+
+The image does **not** bundle SourceMod/HL2 SDKs, and it deliberately has **no
+GCC compiler**: Clang 23 is the only supported toolchain (the template warns if
+you configure with GCC). Mount the SDKs when you need the extension target:
+
+```bash
+podman run --rm -it \
+  -v "$PWD:/work" -w /work \
+  -v /path/to/sourcemod:/sdk/sourcemod:ro \
+  -v /path/to/hl2sdk-l4d2:/sdk/hl2sdk:ro \
+  localhost/sm-cpp-dev:23 bash
+```
+
+## Build
+
+```bash
+bash scripts/build-dev-image.sh                  # podman (default)
+ENGINE=docker bash scripts/build-dev-image.sh    # docker
+```
+
+The script defaults to the Tsinghua Debian and LLVM mirrors because they are
+much faster from mainland China. CI and other regions build the Containerfile
+directly (official `deb.debian.org` / `apt.llvm.org` defaults), or pass:
+
+```bash
+LLVM_APT_BASE=https://apt.llvm.org/bookworm \
+DEBIAN_MIRROR=http://deb.debian.org/debian \
+DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security \
+  bash scripts/build-dev-image.sh
+```
+
+The build runs smoke checks (strict compile, 32-bit link/run, ASan native and
+`-m32`, `import z3`) and fails early if the toolchain drifts.
+
+## Use
+
+```bash
+bash scripts/dev-shell.sh                    # interactive shell, repo at /work
+bash scripts/dev-shell.sh cmake --build build -j4
+```
+
+Inside the image the normal workflow applies:
+
+```bash
+cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+cmake --build build --target check_isa
+cmake --build build --target verify
+bash scripts/qemu_matrix.sh build
+```
+
+`scripts/check-lifetime.sh` runs the strict profile in this image by default.
+
+## Verified matrix
+
+The image is validated with the template itself:
+
+| Configuration | Result |
+|---|---|
+| Clang 23 strict, native | 7/7 |
+| Clang 23 strict, 32-bit | 7/7 |
+| `TEMPLATE_DISABLE_AVX2=ON` | 7/7 + ISA audit PASS |
+| ASan+UBSan | 7/7 |
+| `check_isa` / `verify` | PASS / 24 checks |
+| QEMU `qemu32/Nehalem/Haswell` | PASS (scalar + AVX2 paths) |
+| 32-bit extension + `check_package` | ABI/GLIBC/artifact OK |
+
+## Updating the toolchain
+
+Bump `LLVM_VERSION` in the Containerfile (and the image tag) only together with
+`scripts/clang-strict.sh`: the wrapper requires `-Wlifetime-safety`, which is a
+Clang 23 feature. CI builds the image from the Containerfile, so a version bump
+is reviewed like code.

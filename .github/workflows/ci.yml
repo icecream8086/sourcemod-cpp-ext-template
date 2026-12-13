@@ -45,39 +45,20 @@ jobs:
 
   strict:
     runs-on: ubuntu-latest
-    env:
-      TEMPLATE_STRICT_REAL_CXX: clang++-23
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Clang 23
+      - name: Build standard dev image
+        run: docker build -f containers/dev/Containerfile -t sm-cpp-dev:23 .
+
+      - name: Strict configure/build/tests (inside the image)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y wget gnupg
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | \
-            sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
-          . /etc/os-release
-          echo "deb http://apt.llvm.org/${VERSION_CODENAME}/ llvm-toolchain-${VERSION_CODENAME}-23 main" | \
-            sudo tee /etc/apt/sources.list.d/llvm-23.list
-          sudo apt-get update
-          sudo apt-get install -y clang-23
-
-      - name: Install strict wrapper
-        run: |
-          sudo install -m 0755 scripts/clang-strict.sh /usr/local/bin/clang++-strict
-          clang++-strict --version | head -1
-
-      - name: Configure (L4D2 strict profile)
-        run: |
-          cmake -S . -B build-strict \
-            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
-            -DTEMPLATE_BUILD_EXTENSION=OFF
-
-      - name: Build
-        run: cmake --build build-strict -j2
-
-      - name: Tests
-        run: ctest --test-dir build-strict --output-on-failure
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
+            cmake -S . -B build-strict -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
+              -DTEMPLATE_BUILD_EXTENSION=OFF
+            cmake --build build-strict -j2
+            ctest --test-dir build-strict --output-on-failure'
 
   sanitize:
     runs-on: ubuntu-latest

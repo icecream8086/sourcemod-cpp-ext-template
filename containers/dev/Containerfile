@@ -1,0 +1,113 @@
+# syntax=docker/dockerfile:1.7
+#
+# Standard development/CI image for the SourceMod C++ extension template.
+#
+# This is the reproducible toolchain the template is tested with: Debian 12,
+# Clang 23 (strict lifetime/bounds profile), 32-bit multilib, sanitizer
+# runtimes, Ninja/ccache and the Z3/QEMU helpers used by `verify` and
+# `scripts/qemu_matrix.sh`. It intentionally does NOT bundle a game SDK:
+# mount `SM_SDK_DIR` / `HL2SDK_DIR` when you need the extension target.
+#
+# Build:  bash scripts/build-dev-image.sh
+# Shell:  bash scripts/dev-shell.sh
+#
+# Keep the compiler pinned: `clang++-strict` requires Clang 23.
+
+FROM debian:12-slim
+
+ARG LLVM_VERSION=23
+# Official LLVM apt host is the portable default. From mainland China the
+# Tsinghua mirror is much faster; scripts/build-dev-image.sh selects it unless
+# LLVM_APT_BASE is set explicitly:
+#   https://mirrors.tuna.tsinghua.edu.cn/llvm-apt/bookworm
+ARG LLVM_APT_BASE=https://apt.llvm.org/bookworm
+# Debian mirror; scripts/build-dev-image.sh selects the Tsinghua mirror for
+# local builds in mainland China. Keep the official default for portability.
+ARG DEBIAN_MIRROR=http://deb.debian.org/debian
+ARG DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security
+ARG DEBIAN_FRONTEND=noninteractive
+
+LABEL org.opencontainers.image.title="sourcemod-cpp-template-dev" \
+      org.opencontainers.image.description="Debian 12 + Clang 23 strict C++20 toolchain for the SourceMod extension template" \
+      org.opencontainers.image.source="https://github.com/icecream8086/sourcemod-cpp-template" \
+      org.opencontainers.image.licenses="GPL-3.0"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    CCACHE_DIR=/ccache \
+    CMAKE_GENERATOR=Ninja
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# Point Debian's apt at the requested mirror (deb822 or classic sources).
+RUN set -eux; \
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do \
+        [ -f "$f" ] || continue; \
+        sed -i "s|http://deb.debian.org/debian-security|${DEBIAN_SECURITY_MIRROR}|g; \
+                s|http://deb.debian.org/debian|${DEBIAN_MIRROR}|g" "$f"; \
+    done
+
+# Rootless/podman bridge networks often have no working IPv6 route while DNS
+# still returns AAAA records first; apt then hangs on connect. Pin IPv4 and
+# give the downloaders a finite timeout.
+RUN printf '%s\n' \
+        'Acquire::ForceIPv4 "true";' \
+        'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' \
+        'Acquire::Retries "3";' \
+        > /etc/apt/apt.conf.d/99-network
+
+# LLVM apt repository (signed-by key, no `curl | tee` trust shortcut).
+RUN set -eux; \
+    dpkg --add-architecture i386; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates wget gnupg; \
+    wget -4 -qO /tmp/llvm-snapshot.gpg.key https://apt.llvm.org/llvm-snapshot.gpg.key; \
+    gpg --dearmor < /tmp/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/apt.llvm.org.gpg; \
+    rm -f /tmp/llvm-snapshot.gpg.key; \
+    echo "deb [arch=amd64 signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.gpg] ${LLVM_APT_BASE}/ llvm-toolchain-bookworm-${LLVM_VERSION} main" \
+        > /etc/apt/sources.list.d/llvm.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        cmake ninja-build ccache git pkg-config \
+        libc6-dev:i386 libstdc++-12-dev:i386 libgcc-12-dev:i386 \
+        clang-${LLVM_VERSION} lld-${LLVM_VERSION} \
+        clang-format-${LLVM_VERSION} clang-tidy-${LLVM_VERSION} \
+        libclang-rt-${LLVM_VERSION}-dev \
+        binutils file zip unzip \
+        python3 python3-z3 \
+        qemu-user; \
+    apt-get purge -y gnupg; \
+    apt-get autoremove -y; \
+    rm -rf /var/lib/apt/lists/*; \
+    ln -sf "/usr/bin/clang-${LLVM_VERSION}" /usr/local/bin/clang; \
+    ln -sf "/usr/bin/clang++-${LLVM_VERSION}" /usr/local/bin/clang++; \
+    ln -sf "/usr/bin/clang-format-${LLVM_VERSION}" /usr/local/bin/clang-format; \
+    ln -sf "/usr/bin/clang-tidy-${LLVM_VERSION}" /usr/local/bin/clang-tidy; \
+    mkdir -p /ccache
+
+COPY scripts/clang-strict.sh /usr/local/bin/clang++-strict
+RUN chmod 0755 /usr/local/bin/clang++-strict
+
+# Fail the image build, not a later CI job, if the toolchain drifts.
+RUN set -eux; \
+    clang++ --version | head -1; \
+    clang++-strict --version | head -1; \
+    cmake --version | head -1; \
+    ninja --version; \
+    printf 'int main(){return 0;}\n' | \
+        clang++-strict -x c++ -std=c++20 -fsyntax-only -; \
+    printf '#include <cstdio>\nint main(){std::puts("m32-ok");}\n' | \
+        clang++ -m32 -x c++ - -o /tmp/m32 && /tmp/m32; \
+    printf '#include <link.h>\n#include <elf.h>\nint main(){return 0;}\n' | \
+        clang++ -m32 -x c++ - -o /tmp/m32hdr && /tmp/m32hdr; \
+    printf 'int main(){int *p = new int[2]; delete[] p; return 0;}\n' | \
+        clang++ -fsanitize=address,undefined -x c++ - -o /tmp/asan && /tmp/asan; \
+    printf 'int main(){return 0;}\n' | \
+        clang++ -m32 -fsanitize=address,undefined -x c++ - -o /tmp/asan32 && /tmp/asan32; \
+    python3 -c 'import z3; print("z3", z3.get_version_string())'; \
+    rm -f /tmp/m32 /tmp/m32hdr /tmp/asan /tmp/asan32
+
+WORKDIR /work
+CMD ["bash"]

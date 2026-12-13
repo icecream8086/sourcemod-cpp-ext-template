@@ -4,6 +4,19 @@
 
 ## 快速命令
 
+标准开发镜像（推荐；与 CI 相同）：
+
+```bash
+bash scripts/build-dev-image.sh     # Debian 12 + Clang 23 + 32 位 + sanitizer + z3/qemu
+bash scripts/dev-shell.sh           # 仓库挂载在 /work
+# 容器内：
+cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+宿主机直连（已安装 `clang++-strict` 时）：
+
 ```bash
 cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build -j
@@ -60,6 +73,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
 9. **不要**在游戏线程直接使用同步日志（`spdlog::info`、直接文件 `fopen/fprintf`）；需要文件日志用 `template_ext::AsyncLog`，worker 不调 SM/引擎 API，见 `docs/ASYNC-LOGGING.md`；
 10. **不要**硬编码引擎偏移/指针解引用；引擎数据必须走 gamedata + `template_ext::build_info::BuildIdMatches`，未知 build 返回 `-1`/`nullopt`，见 `docs/ENGINE-SAFETY.md`；
+11. **不要**用 GCC 做门禁或发布构建——模板只支持 Clang 23 strict；GCC 配置时会告警，且没有 lifetime/bounds 检查；
 
 ## 新增原语 / ISA 变体
 
