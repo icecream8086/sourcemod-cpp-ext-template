@@ -5,60 +5,69 @@ on:
   pull_request:
 
 jobs:
-  host:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [native, "32"]
-        avx2: [ON, OFF]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install multilib
-        if: matrix.arch == '32'
-        run: sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib
-
-      - name: Configure
-        run: |
-          cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF \
-            -DTEMPLATE_ARCH=${{ matrix.arch }} \
-            -DTEMPLATE_DISABLE_AVX2=${{ matrix.avx2 == 'OFF' && 'ON' || 'OFF' }}
-
-      - name: Build
-        run: cmake --build build -j2
-
-      - name: Tests
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Smoke
-        run: ctest --test-dir build -L smoke --output-on-failure
-
-      - name: ISA audit
-        run: cmake --build build --target check_isa
-
-      - name: Z3
-        run: python3 -m pip install z3-solver
-
-      - name: Formal checks
-        run: cmake --build build --target verify
-
-  strict:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build standard dev image
+      - name: Build standard image
         run: docker build -f containers/dev/Containerfile -t sm-cpp-dev:23 .
 
-      - name: Strict configure/build/tests (inside the image)
+      - name: Strict native tests
         run: |
           docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake -S . -B build-strict -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
               -DTEMPLATE_BUILD_EXTENSION=OFF
-            cmake --build build-strict -j2
-            ctest --test-dir build-strict --output-on-failure'
+            cmake --build build -j2
+            ctest --test-dir build --output-on-failure'
+
+      - name: Strict 32-bit tests
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
+            cmake -S . -B build32 -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
+            cmake --build build32 -j2
+            ctest --test-dir build32 --output-on-failure'
+
+      - name: Sanitizer native + 32-bit
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
+            cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF \
+              -DTEMPLATE_SANITIZE=address,undefined
+            cmake --build build-san -j2
+            ctest --test-dir build-san --output-on-failure
+            cmake -S . -B build-san32 -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32 \
+              -DTEMPLATE_SANITIZE=address,undefined
+            cmake --build build-san32 -j2
+            ctest --test-dir build-san32 --output-on-failure'
+
+      - name: Disable AVX2 + ISA audit
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
+            cmake -S . -B build-noavx -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_DISABLE_AVX2=ON
+            cmake --build build-noavx -j2
+            ctest --test-dir build-noavx --output-on-failure
+            cmake --build build-noavx --target check_isa'
+
+      - name: QEMU 32/64-bit degradation
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
+            cmake -S . -B build-q32 -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
+            cmake --build build-q32 -j2
+            bash scripts/qemu_matrix.sh build-q32
+            cmake -S . -B build-q64 -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=64
+            cmake --build build-q64 -j2
+            bash scripts/qemu_matrix.sh build-q64'
+
+      - name: Formal checks
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
+            cmake --build build --target verify'
 
       - name: Build SDK layer (example CS2/64-bit)
         run: |
@@ -69,41 +78,9 @@ jobs:
       - name: 64-bit extension gates (inside the SDK image)
         run: |
           docker run --rm -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -c '
-            cmake -S . -B build64 -DCMAKE_BUILD_TYPE=Release \
+            cmake -S . -B build-ext64 -DCMAKE_BUILD_TYPE=Release \
               -DTEMPLATE_ARCH=64 \
               -DSM_SDK_DIR=/opt/sdk64/sourcemod \
               -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
               -DTEMPLATE_GLIBC_MAX=2.36
-            cmake --build build64 --target template_ext check_glibc check_abi check_package -j2'
-
-  sanitize:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure with sanitisers
-        run: |
-          cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF \
-            -DTEMPLATE_SANITIZE=address,undefined
-      - name: Build
-        run: cmake --build build -j2
-      - name: Tests
-        run: ctest --test-dir build --output-on-failure
-
-  degrade:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install multilib + qemu-user
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-multilib g++-multilib qemu-user
-
-      - name: Configure (32-bit guest)
-        run: cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-
-      - name: Build
-        run: cmake --build build -j2
-
-      - name: QEMU feature masking matrix
-        run: bash scripts/qemu_matrix.sh build
+            cmake --build build-ext64 --target template_ext check_glibc check_abi check_package -j2'

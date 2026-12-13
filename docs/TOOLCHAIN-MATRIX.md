@@ -11,6 +11,8 @@ safety + `-Wunsafe-buffer-usage`）；发布二进制仍用 Debian 12 的静态 
 | 主门禁 / 开发 | **Clang 23**（`clang++-strict`，C++20） | 跟随构建镜像 |
 | 发布包 | Debian 12 构建镜像（编译器随镜像；静态 libstdc++） | 2.36 |
 
+- 严格模式是**标准构建方式**：没有 `clang++-strict` 时 configure 直接失败，
+  不再静默回退到弱编译器；
 - lifetime 检查固定为 `-Wlifetime-safety`；
 - strict wrapper 会先探测 `-Wlifetime-safety`，不支持就**直接失败**，
   不再静默跳过；

@@ -15,7 +15,7 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-宿主机直连（已安装 `clang++-strict` 时）：
+宿主机直连（严格模式是标准构建；必须装 `clang++-strict`，否则 configure 直接失败）：
 
 ```bash
 cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF

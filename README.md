@@ -55,11 +55,11 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-Native host builds work too; the strict profile is the default when
-`clang++-strict` is in PATH:
+Native host builds work too; **strict mode is the standard build**, so
+`clang++-strict` (Clang 23) is required by default:
 
 ```bash
-# strict profile is the default when clang++-strict is in PATH
+# strict is required: configure fails without clang++-strict
 cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build -j
 ctest --test-dir build --output-on-failure
@@ -80,10 +80,10 @@ cmake -S . -B build-strict \
 cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failure
 ```
 
-If `clang++-strict` is absent, configure falls back to the host compiler with a
-visible warning: the strict flag set (lifetime + bounds checks) is then **not**
-active. GCC additionally emits a warning that it is not the supported compiler;
-the template's safety guarantees only apply to Clang 23.
+Without `clang++-strict`, configure **fails** and points at the standard image.
+An explicit `-DCMAKE_CXX_COMPILER=...` / `-DCMAKE_TOOLCHAIN_FILE=...` still opts
+out (not recommended: no lifetime/bounds checks); GCC additionally warns that
+it is not the supported compiler.
 
 Formal checks (requires `pip install z3-solver`):
 

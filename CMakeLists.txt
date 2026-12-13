@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 
-# L4D2 default profile: clang++-strict + C++20. An explicit
-# -DCMAKE_TOOLCHAIN_FILE still wins; if the wrapper is absent, fall back to the
-# host compiler with a visible status line instead of failing configure.
+# Strict mode is the standard build: require clang++-strict (Clang 23). An
+# explicit -DCMAKE_TOOLCHAIN_FILE or -DCMAKE_CXX_COMPILER still opts out, but
+# the default never silently falls back to a weaker compiler.
 if(NOT CMAKE_TOOLCHAIN_FILE AND NOT CMAKE_CXX_COMPILER)
     find_program(TEMPLATE_DEFAULT_STRICT_CXX NAMES clang++-strict)
     if(TEMPLATE_DEFAULT_STRICT_CXX)
@@ -10,11 +10,13 @@ if(NOT CMAKE_TOOLCHAIN_FILE AND NOT CMAKE_CXX_COMPILER)
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/toolchains/clang-strict.cmake"
             CACHE FILEPATH "Default L4D2 strict toolchain" FORCE)
     else()
-        message(WARNING
-            "clang++-strict not found: falling back to the host compiler. "
-            "The L4D2 strict profile (lifetime annotations, ABI/GLIBC checks, "
-            "-Werror set) is NOT active. Install scripts/clang-strict.sh as "
-            "clang++-strict in PATH, or pass -DCMAKE_TOOLCHAIN_FILE explicitly.")
+        message(FATAL_ERROR
+            "clang++-strict (Clang 23) is required: strict mode is the standard build.\n"
+            "Install scripts/clang-strict.sh as clang++-strict in PATH, or use the "
+            "standard image:\n"
+            "  bash scripts/build-dev-image.sh && bash scripts/dev-shell.sh\n"
+            "To opt out explicitly (not recommended; no lifetime/bounds checks), pass "
+            "-DCMAKE_CXX_COMPILER=... or -DCMAKE_TOOLCHAIN_FILE=...")
     endif()
 endif()
 
