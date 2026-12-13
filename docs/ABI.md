@@ -9,17 +9,24 @@
 cmake --build build32 --target template_ext
 cmake --build build32 --target check_glibc
 cmake --build build32 --target check_abi
+
+# 64 位（标准镜像自带 /opt/sdk64）
+cmake --build build64 --target template_ext check_glibc check_abi check_package
 ```
 
 `check_abi` 检查：
 
 | 项 | 要求 |
 |---|---|
-| ELF class | 32 位 L4D2 → `ELF 32-bit` |
+| ELF class | 32 位 L4D2 → `ELF 32-bit`；64 位 CS2 → `ELF 64-bit` |
 | libstdc++ | **不允许** `libstdc++.so.6`；必须静态链接 |
 | CXXABI | 不允许出现 `CXXABI_*` 版本符号 |
-| NEEDED | 必须含 `libtier0_srv.so`、`libvstdlib_srv.so` |
+| NEEDED | 32 位：`libtier0_srv.so`、`libvstdlib_srv.so`；64 位：`libtier0.so`、`libsteam_api.so` |
 | GLIBC | 不超过 `TEMPLATE_GLIBC_MAX` |
+
+64 位扩展的链接模型与 L4D2 不同：CS2 SDK 不提供 `tier1` 静态库，模板改为
+链接 `lib/linux64/mathlib.a`、`libtier0.so`、`libsteam_api.so`。C++ 运行时符号
+由游戏的 `libtier0.so` 在加载时提供。
 
 ## 三个真实故障签名
 

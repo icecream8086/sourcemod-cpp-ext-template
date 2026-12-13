@@ -60,6 +60,22 @@ jobs:
             cmake --build build-strict -j2
             ctest --test-dir build-strict --output-on-failure'
 
+      - name: Build SDK layer (example CS2/64-bit)
+        run: |
+          docker build -f containers/sdk/Containerfile \
+            --build-arg BASE_IMAGE=sm-cpp-dev:23 \
+            -t sm-cpp-sdk:cs2-64 .
+
+      - name: 64-bit extension gates (inside the SDK image)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -c '
+            cmake -S . -B build64 -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_ARCH=64 \
+              -DSM_SDK_DIR=/opt/sdk64/sourcemod \
+              -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
+              -DTEMPLATE_GLIBC_MAX=2.36
+            cmake --build build64 --target template_ext check_glibc check_abi check_package -j2'
+
   sanitize:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,59 @@
+# syntax=docker/dockerfile:1.7
+#
+# Example game-SDK layer for the SourceMod C++ extension template.
+#
+# The base image (`sm-cpp-dev:23`) is deliberately SDK-free so it stays small
+# and reusable. Most projects only target one game/arch, so this example layers
+# exactly one SDK (SourceMod 1.12 + hl2sdk-cs2, 64-bit) on top:
+#
+#   bash scripts/build-sdk-image.sh
+#   # -> localhost/sm-cpp-sdk:cs2-64
+#
+# Adapt the pinned commits/URLs for your game (see containers/sdk/README.md).
+# Build with `--build-arg BASE_IMAGE=...` if your base tag differs.
+
+ARG BASE_IMAGE=localhost/sm-cpp-dev:23
+FROM ${BASE_IMAGE}
+
+ARG GITHUB_PROXY=""
+ARG SOURCEMOD_COMMIT=3f7460671f7adc4a3c6791a47d21ba3e7b5fba91
+ARG SOURCEMOD_SHA256=18c47fd16d7e8b2b7094982556f40a9897c44cd2265f13b03f3244e13f745c77
+ARG SOURCEPAWN_COMMIT=11b22edb634b9764d19fd28699e03289cfd18520
+ARG SOURCEPAWN_SHA256=2c0fadfcf7ce36b4313357ca61cb065094cf1a250993e0333d7fca42098d7f93
+ARG AMTL_COMMIT=2d3b1a3378a3728637f26660c9ffc2df3189cf62
+ARG AMTL_SHA256=c952f201a010eb285d3c5d4c195d24292f7e07ca6574c57ea30db01469a6b5dc
+ARG HL2SDK_COMMIT=3f4110dce3060b352d49bf100f1a43f7705aab06
+ARG HL2SDK_SHA256=0494b6cfc5b78dd1f9ff11d7f63dcb45ca8fc369b1eb78d68f03899099dc9264
+
+# 64-bit SourceMod SDK (CS2 / linux64). Pinned commits + SHA256; GITHUB_PROXY
+# can point at a fast mirror.
+RUN set -eux; \
+    mkdir -p /opt/sdk64/sourcemod/sourcepawn \
+             /opt/sdk64/sourcemod/public/amtl \
+             /opt/sdk64/hl2sdk; \
+    fetch() { \
+        url="$1"; out="$2"; sum="$3"; \
+        curl -fsSL -o "$out" "${GITHUB_PROXY}${url}"; \
+        echo "$sum  $out" | sha256sum -c -; \
+    }; \
+    fetch "https://github.com/alliedmodders/sourcemod/archive/${SOURCEMOD_COMMIT}.tar.gz" \
+          /tmp/sourcemod.tar.gz "${SOURCEMOD_SHA256}"; \
+    fetch "https://github.com/alliedmodders/sourcepawn/archive/${SOURCEPAWN_COMMIT}.tar.gz" \
+          /tmp/sourcepawn.tar.gz "${SOURCEPAWN_SHA256}"; \
+    fetch "https://github.com/alliedmodders/amtl/archive/${AMTL_COMMIT}.tar.gz" \
+          /tmp/amtl.tar.gz "${AMTL_SHA256}"; \
+    fetch "https://github.com/alliedmodders/hl2sdk/archive/${HL2SDK_COMMIT}.tar.gz" \
+          /tmp/hl2sdk.tar.gz "${HL2SDK_SHA256}"; \
+    tar xzf /tmp/sourcemod.tar.gz -C /opt/sdk64/sourcemod --strip-components=1; \
+    tar xzf /tmp/sourcepawn.tar.gz -C /opt/sdk64/sourcemod/sourcepawn --strip-components=1; \
+    tar xzf /tmp/amtl.tar.gz -C /opt/sdk64/sourcemod/public/amtl --strip-components=1; \
+    tar xzf /tmp/hl2sdk.tar.gz -C /opt/sdk64/hl2sdk --strip-components=1; \
+    rm -f /tmp/sourcemod.tar.gz /tmp/sourcepawn.tar.gz /tmp/amtl.tar.gz /tmp/hl2sdk.tar.gz; \
+    test -f /opt/sdk64/sourcemod/public/smsdk_ext.cpp; \
+    test -f /opt/sdk64/sourcemod/sourcepawn/include/sp_vm_api.h; \
+    test -f /opt/sdk64/sourcemod/public/amtl/amtl/am-string.h; \
+    test -f /opt/sdk64/hl2sdk/lib/linux64/mathlib.a; \
+    test -f /opt/sdk64/hl2sdk/public/tier1/KeyValues.h
+
+WORKDIR /work
+CMD ["bash"]

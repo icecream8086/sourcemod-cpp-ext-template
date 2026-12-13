@@ -29,9 +29,10 @@ bash scripts/dev-shell.sh           # 进入 /work，仓库已挂载
 ```
 
 镜像固定为 Debian 12 + Clang 23 + 32 位 multilib + compiler-rt（ASan/UBSan
-native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；不内置游戏 SDK，
-需要扩展目标时自行挂载 `SM_SDK_DIR` / `HL2SDK_DIR`。细节见
-`containers/dev/README.md`。
+native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**。
+需要扩展目标时用 `containers/sdk/Containerfile` 构建单游戏 SDK 层，或挂载
+`SM_SDK_DIR` / `HL2SDK_DIR`。细节见 `containers/dev/README.md` 与
+`containers/sdk/README.md`。
 
 ## 各门禁在哪里跑
 

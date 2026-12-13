@@ -46,9 +46,17 @@ if grep -qx 'libgcc_s.so.1' <<<"$needed" && [[ "$arch" == "32" ]]; then
     : # harmless, libgcc_s is usually available; keep explicit for visibility
 fi
 
-for required in libtier0_srv.so libvstdlib_srv.so; do
-    grep -qx "$required" <<<"$needed" ||
-        fail "missing NEEDED $required (link ${required%.so} from the game SDK)"
+# Engine-provided libraries differ by game/arch: L4D2 (32-bit) uses the
+# *_srv variants, while 64-bit SourceMod (CS2 SDK) links the game's tier0 and
+# steam_api stubs.
+if [[ "$file_info" == *"ELF 64-bit"* ]]; then
+    required=(libtier0.so libsteam_api.so)
+else
+    required=(libtier0_srv.so libvstdlib_srv.so)
+fi
+for required_lib in "${required[@]}"; do
+    grep -qx "$required_lib" <<<"$needed" ||
+        fail "missing NEEDED $required_lib (link ${required_lib%.so} from the game SDK)"
 done
 
 if [[ -n "$glibc_max" ]]; then

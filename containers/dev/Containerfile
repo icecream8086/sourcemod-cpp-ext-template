@@ -60,7 +60,6 @@ RUN printf '%s\n' \
 
 # LLVM apt repository (signed-by key, no `curl | tee` trust shortcut).
 RUN set -eux; \
-    dpkg --add-architecture i386; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates wget gnupg; \
     wget -4 -qO /tmp/llvm-snapshot.gpg.key https://apt.llvm.org/llvm-snapshot.gpg.key; \
@@ -71,11 +70,12 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         cmake ninja-build ccache git pkg-config \
-        libc6-dev:i386 libstdc++-12-dev:i386 libgcc-12-dev:i386 \
+        gcc-multilib g++-multilib libc6-dev-i386 \
+        libstdc++-12-dev lib32stdc++-12-dev lib32gcc-12-dev \
         clang-${LLVM_VERSION} lld-${LLVM_VERSION} \
         clang-format-${LLVM_VERSION} clang-tidy-${LLVM_VERSION} \
         libclang-rt-${LLVM_VERSION}-dev \
-        binutils file zip unzip \
+        binutils file zip unzip curl \
         python3 python3-z3 \
         qemu-user; \
     apt-get purge -y gnupg; \
@@ -100,6 +100,10 @@ RUN set -eux; \
         clang++-strict -x c++ -std=c++20 -fsyntax-only -; \
     printf '#include <cstdio>\nint main(){std::puts("m32-ok");}\n' | \
         clang++ -m32 -x c++ - -o /tmp/m32 && /tmp/m32; \
+    printf '#include <iostream>\nint main(){std::cout << "m32-cxx-ok\\n";}\n' | \
+        clang++ -m32 -static-libstdc++ -x c++ - -o /tmp/m32cxx && /tmp/m32cxx; \
+    printf '#include <iostream>\nint main(){std::cout << "m64-cxx-ok\\n";}\n' | \
+        clang++ -static-libstdc++ -x c++ - -o /tmp/m64cxx && /tmp/m64cxx; \
     printf '#include <link.h>\n#include <elf.h>\nint main(){return 0;}\n' | \
         clang++ -m32 -x c++ - -o /tmp/m32hdr && /tmp/m32hdr; \
     printf 'int main(){int *p = new int[2]; delete[] p; return 0;}\n' | \
@@ -107,7 +111,7 @@ RUN set -eux; \
     printf 'int main(){return 0;}\n' | \
         clang++ -m32 -fsanitize=address,undefined -x c++ - -o /tmp/asan32 && /tmp/asan32; \
     python3 -c 'import z3; print("z3", z3.get_version_string())'; \
-    rm -f /tmp/m32 /tmp/m32hdr /tmp/asan /tmp/asan32
+    rm -f /tmp/m32 /tmp/m32cxx /tmp/m64cxx /tmp/m32hdr /tmp/asan /tmp/asan32
 
 WORKDIR /work
 CMD ["bash"]

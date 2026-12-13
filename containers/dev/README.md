@@ -11,7 +11,7 @@ machine.
 |---|---|
 | Base | `debian:12-slim` |
 | Clang | 23.1.8 (apt.llvm.org), `clang++-strict`, `lld-23` |
-| C++ | C++20, static + shared libstdc++, 32-bit via i386 multiarch (`libc6-dev:i386`, `libstdc++-12-dev:i386`); **no GCC** |
+| C++ | C++20, static + shared libstdc++, 32-bit via standard `gcc-multilib` / `g++-multilib` (64-bit Clang + 32-bit libs) |
 | Sanitizers | compiler-rt 23: ASan/UBSan, native and `-m32` |
 | Build | CMake 3.25, Ninja 1.11, ccache (`/ccache` volume) |
 | Formatting/lint | `clang-format-23`, `clang-tidy-23` |
@@ -19,15 +19,15 @@ machine.
 | Degradation | `qemu-user` for `scripts/qemu_matrix.sh` |
 | Misc | git, binutils, file, zip/unzip |
 
-The image does **not** bundle SourceMod/HL2 SDKs, and it deliberately has **no
-GCC compiler**: Clang 23 is the only supported toolchain (the template warns if
-you configure with GCC). Mount the SDKs when you need the extension target:
+The image has **no game SDK**: it is the reusable toolchain. Build a small
+game-specific layer on top (`containers/sdk/Containerfile`, tutorial in
+`containers/sdk/README.md`), or mount a prebuilt SDK:
 
 ```bash
 podman run --rm -it \
   -v "$PWD:/work" -w /work \
   -v /path/to/sourcemod:/sdk/sourcemod:ro \
-  -v /path/to/hl2sdk-l4d2:/sdk/hl2sdk:ro \
+  -v /path/to/hl2sdk:/sdk/hl2sdk:ro \
   localhost/sm-cpp-dev:23 bash
 ```
 
@@ -85,6 +85,7 @@ The image is validated with the template itself:
 | `check_isa` / `verify` | PASS / 24 checks |
 | QEMU `qemu32/Nehalem/Haswell` | PASS (scalar + AVX2 paths) |
 | 32-bit extension + `check_package` | ABI/GLIBC/artifact OK |
+| 64-bit CS2 extension + `check_package` | ELF64, NEEDED `libtier0.so`/`libsteam_api.so`, GLIBC 2.35 ≤ 2.36（SDK 层） |
 
 ## Updating the toolchain
 

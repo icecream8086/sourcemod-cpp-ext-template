@@ -128,15 +128,26 @@ synchronous sink and defeats the queue.
 ## Build the extension
 
 ```bash
+# 32-bit L4D2
 cmake -S . -B build32 \
   -DSM_SDK_DIR=/path/to/sourcemod \
   -DHL2SDK_DIR=/path/to/hl2sdk-l4d2 \
-  -DMMSOURCE_DIR=/path/to/metamod-source \
   -DTEMPLATE_ARCH=32 \
   -DTEMPLATE_GLIBC_MAX=2.31
 cmake --build build32 --target template_ext -j
 cmake --build build32 --target check_glibc
 cmake --build build32 --target check_abi
+
+# 64-bit (CS2 SDK layout); the base image is SDK-free, so build/enter the SDK layer
+bash scripts/build-sdk-image.sh
+podman run --rm -it -v "$PWD:/work" -w /work localhost/sm-cpp-sdk:cs2-64 bash
+# inside the SDK image:
+cmake -S . -B build64 \
+  -DSM_SDK_DIR=/opt/sdk64/sourcemod \
+  -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
+  -DTEMPLATE_ARCH=64 \
+  -DTEMPLATE_GLIBC_MAX=2.36
+cmake --build build64 --target template_ext check_glibc check_abi check_package -j
 ```
 
 `check_abi` is the load gate: static libstdc++, no `CXXABI_*`, explicit

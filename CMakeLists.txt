@@ -65,6 +65,8 @@ set(TEMPLATE_ABI_UND_SYMBOL_PATTERN "" CACHE STRING
     "Regex of project-internal symbols that must be resolved in the extension (empty = off)")
 set(TEMPLATE_EXT_AUTOLOAD_BASENAME "template" CACHE STRING
     "Base name of the generated <name>.autoload file (SourceMod loads it before plugins)")
+set(TEMPLATE_EXT_GAME "" CACHE STRING
+    "Extension game suffix (default: l4d2 for 32-bit, cs2 for 64-bit)")
 option(TEMPLATE_EXT_AUTOLOAD
     "Generate <name>.autoload next to the extension so SourceMod auto-loads it" ON)
 set(TEMPLATE_SM_API_MAX "0" CACHE STRING
@@ -368,6 +370,7 @@ if(TEMPLATE_BUILD_EXTENSION)
         target_include_directories(template_ext SYSTEM PRIVATE
             "${SM_SDK_DIR}/public"
             "${SM_SDK_DIR}/public/amtl"
+            "${SM_SDK_DIR}/public/amtl/amtl"
             "${SM_SDK_DIR}/public/sourcepawn"
             "${SM_SDK_DIR}/sourcepawn/include"
             "${HL2SDK_DIR}/public"
@@ -388,23 +391,45 @@ if(TEMPLATE_BUILD_EXTENSION)
         target_link_options(template_ext PRIVATE
             ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
             -pthread -Wl,--strip-debug)
-        target_link_directories(template_ext PRIVATE "${HL2SDK_DIR}/lib/linux")
-        if(EXISTS "${HL2SDK_DIR}/lib/linux/tier1_i486.a")
+        set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux")
+        if(TEMPLATE_ARCH STREQUAL "64" AND EXISTS "${HL2SDK_DIR}/lib/linux64")
+            set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux64")
+        endif()
+        target_link_directories(template_ext PRIVATE "${_template_hl2_lib_dir}")
+        if(TEMPLATE_ARCH STREQUAL "64" AND
+           EXISTS "${_template_hl2_lib_dir}/mathlib.a")
+            # CS2/64-bit SDK: tier1 is not shipped as a static library; tier0
+            # and steam_api are shared stubs resolved by the game at runtime.
+            foreach(_hl2_lib mathlib.a libtier0.so libsteam_api.so)
+                if(EXISTS "${_template_hl2_lib_dir}/${_hl2_lib}")
+                    target_link_libraries(template_ext PRIVATE
+                        "${_template_hl2_lib_dir}/${_hl2_lib}")
+                endif()
+            endforeach()
+            target_link_libraries(template_ext PRIVATE dl m pthread)
+        elseif(EXISTS "${_template_hl2_lib_dir}/tier1_i486.a")
             target_link_libraries(template_ext PRIVATE
-                "${HL2SDK_DIR}/lib/linux/tier1_i486.a" dl m pthread)
+                "${_template_hl2_lib_dir}/tier1_i486.a" dl m pthread)
         else()
             target_link_libraries(template_ext PRIVATE tier1 dl m pthread)
         endif()
         # Tier0/vstdlib are provided by the game; explicit NEEDED entries keep
         # ConColorMsg/ConMsg resolvable when the extension loads.
         foreach(_tier_lib tier0_srv vstdlib_srv)
-            if(EXISTS "${HL2SDK_DIR}/lib/linux/lib${_tier_lib}.so")
+            if(EXISTS "${_template_hl2_lib_dir}/lib${_tier_lib}.so")
                 target_link_libraries(template_ext PRIVATE
-                    "${HL2SDK_DIR}/lib/linux/lib${_tier_lib}.so")
+                    "${_template_hl2_lib_dir}/lib${_tier_lib}.so")
             endif()
         endforeach()
+        if(TEMPLATE_EXT_GAME STREQUAL "")
+            if(TEMPLATE_ARCH STREQUAL "64")
+                set(TEMPLATE_EXT_GAME "cs2")
+            else()
+                set(TEMPLATE_EXT_GAME "l4d2")
+            endif()
+        endif()
         set_target_properties(template_ext PROPERTIES
-            PREFIX "" OUTPUT_NAME "template.ext.2.l4d2")
+            PREFIX "" OUTPUT_NAME "template.ext.2.${TEMPLATE_EXT_GAME}")
 
         # A SourceMod extension is only auto-loaded when an empty
         # <name>.autoload sits next to the .so; otherwise plugins load first

@@ -49,12 +49,20 @@ bash scripts/check-lifetime.sh
 扩展目标（需要 SM/HL2 SDK；只有定义 SMEXT_CONF_METAMOD 的扩展才需要 MM SDK）：
 
 ```bash
+# 32 位 L4D2（SDK 自行挂载）
 cmake -S . -B build32 -DSM_SDK_DIR=... -DHL2SDK_DIR=... -DTEMPLATE_ARCH=32
 # 若扩展定义 SMEXT_CONF_METAMOD，再加 -DMMSOURCE_DIR=... -DTEMPLATE_EXT_NEEDS_METAMOD=ON
 cmake --build build32 --target template_ext
 cmake --build build32 --target check_glibc
 cmake --build build32 --target check_abi
 cmake --build build32 --target check_package
+
+# 64 位（base 不含 SDK；先构建 SDK 层，再在 SDK 镜像内构建）
+bash scripts/build-sdk-image.sh
+podman run --rm -it -v "$PWD:/work" -w /work localhost/sm-cpp-sdk:cs2-64 bash
+cmake -S . -B build64 -DTEMPLATE_ARCH=64 \
+  -DSM_SDK_DIR=/opt/sdk64/sourcemod -DHL2SDK_DIR=/opt/sdk64/hl2sdk
+cmake --build build64 --target template_ext check_glibc check_abi check_package
 ```
 
 L4D2 服务器是 SM 1.12：用 1.12 头文件并设 `-DTEMPLATE_SM_API_MAX=8`；
@@ -69,7 +77,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 4. **不要**写"假定输入一定合法"的 API：新原语用 `std::span` 接收缓冲区，必须返回 `bool` 并用 `Valid*` 守卫 span 长度/乘法溢出；
 5. **不要**跳过 smoke / sanitizer / verify 就提交；
 6. **不要**在热路径里反复 `cpuid`/`xgetbv`——用 `Default<Primitive>Fn()` 缓存；
-7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native 与 32 位构建都跑；
+7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native、32 位与 64 位构建都跑；
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
 9. **不要**在游戏线程直接使用同步日志（`spdlog::info`、直接文件 `fopen/fprintf`）；需要文件日志用 `template_ext::AsyncLog`，worker 不调 SM/引擎 API，见 `docs/ASYNC-LOGGING.md`；
 10. **不要**硬编码引擎偏移/指针解引用；引擎数据必须走 gamedata + `template_ext::build_info::BuildIdMatches`，未知 build 返回 `-1`/`nullopt`，见 `docs/ENGINE-SAFETY.md`；
@@ -100,7 +108,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `bash scripts/check-lifetime.sh` 通过（Clang 23 strict 镜像）
 - [ ] 项目源码与 tests 在 `-Wunsafe-buffer-usage` 下编译通过（vendored/SDK 头保持 `-isystem`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
-- [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建）
+- [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建；32 位 L4D2 与 64 位 CS2 都跑）
 - [ ] 字符串 native 使用 `NativeString`，`check_native_abi.sh` 通过
 - [ ] 引擎数据经 gamedata + build id 门禁，`scripts/check_engine_access.sh` 通过
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
