@@ -1,0 +1,36 @@
+name: image
+
+on:
+  push:
+    tags: ["alpha-*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (e.g. alpha-0.0.1)"
+        required: true
+        default: "alpha-0.0.1"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-dev-image:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build standard dev image
+        run: docker build -f containers/dev/Containerfile -t "${IMAGE}:${TAG}" .
+
+      - name: Push standard dev image
+        run: docker push "${IMAGE}:${TAG}"
+
+      - name: Show digest
+        run: docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${TAG}"

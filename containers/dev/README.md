@@ -38,6 +38,17 @@ bash scripts/build-dev-image.sh                  # podman (default)
 ENGINE=docker bash scripts/build-dev-image.sh    # docker
 ```
 
+## Prebuilt image
+
+Release tags are published to GHCR by `.github/workflows/image.yml`:
+
+```bash
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+# or use it directly:
+docker run --rm -it -v "$PWD:/work" -w /work \
+  ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1 bash
+```
+
 The script defaults to the Tsinghua Debian and LLVM mirrors because they are
 much faster from mainland China. CI and other regions build the Containerfile
 directly (official `deb.debian.org` / `apt.llvm.org` defaults), or pass:
