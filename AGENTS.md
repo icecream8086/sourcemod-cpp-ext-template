@@ -91,7 +91,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 
 - [ ] 标量 + ISA 两个实现，结果一致（count=0/奇数/批量边界/非对齐/NaN/Inf）
 - [ ] 非法输入返回 `false`，不崩（空 span、超大 count）
-- [ ] `ctest -L smoke` 通过
+- [ ] `ctest -L smoke` 通过（含 `gtest_smoke`；gtest/gmock 仅测试，不进扩展）
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build --target verify` 通过（L1–L4）

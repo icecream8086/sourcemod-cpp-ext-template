@@ -168,6 +168,20 @@ endif()
 
 if(TEMPLATE_BUILD_TESTS)
     enable_testing()
+
+    # Test-only dependency: GoogleTest/gMock are vendored so offline and
+    # `--network none` builds work, and they are never linked into the
+    # extension or shipped. gtest 1.12 predates the strict profile, so its own
+    # targets keep warnings non-fatal; our test TU still gets -Werror.
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(BUILD_GMOCK ON CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
+    foreach(_gtest_target gtest gtest_main gmock gmock_main)
+        if(TARGET ${_gtest_target})
+            target_compile_options(${_gtest_target} PRIVATE -Wno-error)
+        endif()
+    endforeach()
+
     add_executable(template_tests tests/test_distance.cpp)
     target_link_libraries(template_tests PRIVATE template_base)
     template_bounds_enforced(tests/test_distance.cpp)
@@ -218,6 +232,17 @@ if(TEMPLATE_BUILD_TESTS)
     template_bounds_enforced(tests/test_build_info.cpp)
     template_warnings(build_info_tests)
     add_test(NAME build_info COMMAND build_info_tests)
+
+    add_executable(template_gtest_smoke tests/test_gtest_smoke.cpp)
+    target_link_libraries(template_gtest_smoke PRIVATE
+        template_base GTest::gmock_main)
+    target_include_directories(template_gtest_smoke SYSTEM PRIVATE
+        third_party/googletest/googletest/include
+        third_party/googletest/googlemock/include)
+    template_bounds_enforced(tests/test_gtest_smoke.cpp)
+    template_warnings(template_gtest_smoke)
+    add_test(NAME gtest_smoke COMMAND template_gtest_smoke)
+    set_tests_properties(gtest_smoke PROPERTIES LABELS "smoke;gtest")
 
     add_custom_target(check_isa
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/audit_isa.sh

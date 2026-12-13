@@ -31,7 +31,7 @@ src/isa/avx2/             ISA variants (target attribute, not global -mavx2)
 src/dispatch.cpp          CPUID/XCR0 detection + cached selection rule
 spec/                     human-readable contracts / invariants
 verify/                   Z3 models (dispatch, completeness, distance, sorting)
-tests/                    host-side tests + destructive smoke tests
+tests/                    host-side tests + destructive smoke tests (hand-rolled + gtest smoke)
 bench/                    nanobench benchmark
 third_party/              vendored header-only wheels
 containers/dev/           standard development image (Clang 23 + 32-bit + sanitizers)
