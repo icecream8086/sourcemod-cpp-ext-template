@@ -35,16 +35,18 @@ def main() -> int:
         c.prove(f"{bits}-bit: invalid count implies 3*count > UINT_MAX",
                 Implies(Not(valid_count), UGT(product, limit)))
 
-        # Validity function (mirrors ValidDistanceBatch).
+        # Validity function (mirrors ValidDistanceBatch, which now takes spans).
+        # Each buffer has an extent; the batch is valid iff every extent covers
+        # `count` (or the batch is empty).
         names = ("ax", "ay", "az", "bx", "by", "bz", "out")
-        pointers = [Bool(f"{n}{bits}") for n in names]
-        all_pointers = And(*pointers)
-        valid = If(valid_count, If(count == 0, True, all_pointers), False)
+        sizes = [BitVec(f"{n}_size{bits}", bits) for n in names]
+        all_sizes_cover = And(*[UGE(size, count) for size in sizes])
+        valid = If(valid_count, If(count == 0, True, all_sizes_cover), False)
 
         c.prove(f"{bits}-bit: empty batch is always valid",
                 Implies(And(valid_count, count == 0), valid))
-        c.prove(f"{bits}-bit: non-empty validity equals all-pointers-non-null",
-                Implies(And(valid_count, count != 0), valid == all_pointers))
+        c.prove(f"{bits}-bit: non-empty validity equals every span covering count",
+                Implies(And(valid_count, count != 0), valid == all_sizes_cover))
         c.prove(f"{bits}-bit: oversized count is invalid",
                 Implies(Not(valid_count), Not(valid)))
 

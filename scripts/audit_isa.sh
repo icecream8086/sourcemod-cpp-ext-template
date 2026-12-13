@@ -11,7 +11,7 @@ trap 'rm -f "$DIS"' EXIT
 objdump -d -C --no-show-raw-insn "$BIN" > "$DIS"
 
 # Functions that must stay baseline (no v* mnemonics, no ymm/zmm).
-BASELINE='DistanceBatchScalar|SelectDistanceBatchFn|DetectCpuFeatures|main'
+BASELINE='DistanceBatchScalar|DefaultDistanceBatchFn|SelectDistanceBatchFn|DetectCpuFeatures|main'
 ALLOWED='DistanceBatchAVX2'
 
 python3 - "$DIS" "$BASELINE" "$ALLOWED" <<'PY'

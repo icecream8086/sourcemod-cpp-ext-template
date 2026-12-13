@@ -4,9 +4,12 @@
 
 namespace template_ext
 {
-bool DistanceBatchScalar(const float *ax, const float *ay, const float *az,
-                         const float *bx, const float *by, const float *bz,
-                         float *out, std::size_t count)
+bool DistanceBatchScalar(std::span<const float> ax, std::span<const float> ay,
+                         std::span<const float> az,
+                         std::span<const float> bx,
+                         std::span<const float> by,
+                         std::span<const float> bz,
+                         std::span<float> out, std::size_t count)
 {
     if (!ValidDistanceBatch(ax, ay, az, bx, by, bz, out, count))
         return false;
@@ -19,4 +22,4 @@ bool DistanceBatchScalar(const float *ax, const float *ay, const float *az,
     }
     return true;
 }
-}
+} // namespace template_ext

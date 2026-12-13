@@ -17,7 +17,7 @@ ISA 变体（AVX2/FMA）只允许出现在 `__attribute__((target("...")))` 标�
 | 层 | 机制 |
 |---|---|
 | **编译期** | target attribute；禁止全局 `-mavx2/-march=native`（CMake 拦截显式 flag）；`static_assert` 检查 ABI |
-| **检测期** | `__builtin_cpu_supports` + 显式 `osxsave`（CPUID.1:ECX[27]）；只探测一次并缓存；force scalar 最高优先级 |
+| **检测期** | `CPUID.1` + `CPUID.7` + `xgetbv`（XCR0 同时启用 XMM/YMM）；`DefaultDistanceBatchFn` 只探测一次并缓存；force scalar 最高优先级 |
 | **验证期** | `scripts/audit_isa.sh` 反汇编基线函数，确认无 `v*`/`ymm`/`zmm`；`scripts/qemu_matrix.sh` 在 `qemu64`/`Nehalem`（无 AVX2）与 `Haswell`（有 AVX2）下跑全部测试 |
 
 ## 超售/阉割虚拟机

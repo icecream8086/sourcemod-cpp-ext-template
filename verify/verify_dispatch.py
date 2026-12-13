@@ -5,6 +5,9 @@ Mirrors template_ext::SelectDistanceBatchFn:
     forceScalar               -> scalar (0)
     features.avx2 && osxsave  -> avx2   (2)
     otherwise                 -> scalar (0)
+
+`osxsave` is the post-XCR0 value: DetectCpuFeatures() only sets it when the OS
+has enabled both XMM and YMM state (`XCR0 & 0x6 == 0x6`).
 """
 import sys
 

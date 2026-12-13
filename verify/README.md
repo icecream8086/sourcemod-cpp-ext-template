@@ -35,7 +35,7 @@ A new primitive only needs:
 | 文件 | 证明内容 |
 |---|---|
 | `verify_dispatch.py` | 分发规则安全：缺特性/强制 scalar 时不会选 AVX2；选择是全域的 |
-| `verify_completeness.py` | 32/64 位下 `count*3` 不溢出、`ValidDistanceBatch` 与指针条件完全一致、dispatch 全函数 |
+| `verify_completeness.py` | 32/64 位下 `count*3` 不溢出、`ValidDistanceBatch` 与 span 长度条件完全一致、dispatch 全函数 |
 | `verify_distance.py` | 距离多项式的两种写法等价、非负、对称（实数模型） |
 | `verify_sort.py` | 4 元排序网络输出有序且是输入的一个置换（0..3 有界） |
 

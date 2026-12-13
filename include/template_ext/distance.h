@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace template_ext
 {
@@ -13,49 +14,72 @@ static_assert(sizeof(void *) * 8 == TEMPLATE_EXPECT_POINTER_BITS,
               "pointer width does not match TEMPLATE_ARCH");
 #endif
 
-// Contract (SoA layout: one array per component, `count` elements each):
+// Contract (SoA layout: one span per component):
 //   for i in [0, count):
 //     out[i] = sqrt((ax[i]-bx[i])^2 + (ay[i]-by[i])^2 + (az[i]-bz[i])^2)
 //   valid inputs only; count == 0 is a no-op.
-using DistanceBatchFn = bool (*)(const float *ax, const float *ay, const float *az,
-                                 const float *bx, const float *by, const float *bz,
-                                 float *out, std::size_t count);
+//
+// Spans carry the buffer extent into the implementation: a wrong `count`
+// cannot silently walk past the end of a caller buffer.
+using DistanceBatchFn = bool (*)(std::span<const float> ax,
+                                 std::span<const float> ay,
+                                 std::span<const float> az,
+                                 std::span<const float> bx,
+                                 std::span<const float> by,
+                                 std::span<const float> bz,
+                                 std::span<float> out, std::size_t count);
 
 constexpr std::size_t MaxDistanceBatch()
 {
     return static_cast<std::size_t>(-1) / 3;
 }
 
-// Fool-proof boundary: rejects null pointers for non-empty batches and
-// `count * 3` overflow before any dereference.
-inline bool ValidDistanceBatch(const float *ax, const float *ay, const float *az,
-                               const float *bx, const float *by, const float *bz,
-                               float *out, std::size_t count)
+// Fool-proof boundary: rejects `count * 3` overflow and any span shorter than
+// `count` before a single element is dereferenced.
+inline bool ValidDistanceBatch(std::span<const float> ax,
+                               std::span<const float> ay,
+                               std::span<const float> az,
+                               std::span<const float> bx,
+                               std::span<const float> by,
+                               std::span<const float> bz,
+                               std::span<float> out, std::size_t count)
 {
     if (count > MaxDistanceBatch())
         return false;
     if (count == 0)
         return true;
-    return ax != nullptr && ay != nullptr && az != nullptr &&
-           bx != nullptr && by != nullptr && bz != nullptr && out != nullptr;
+    return ax.size() >= count && ay.size() >= count && az.size() >= count &&
+           bx.size() >= count && by.size() >= count && bz.size() >= count &&
+           out.size() >= count;
 }
 
-bool DistanceBatchScalar(const float *ax, const float *ay, const float *az,
-                         const float *bx, const float *by, const float *bz,
-                         float *out, std::size_t count);
+bool DistanceBatchScalar(std::span<const float> ax, std::span<const float> ay,
+                         std::span<const float> az,
+                         std::span<const float> bx,
+                         std::span<const float> by,
+                         std::span<const float> bz,
+                         std::span<float> out, std::size_t count);
 
-bool DistanceBatchAVX2(const float *ax, const float *ay, const float *az,
-                       const float *bx, const float *by, const float *bz,
-                       float *out, std::size_t count);
+bool DistanceBatchAVX2(std::span<const float> ax, std::span<const float> ay,
+                       std::span<const float> az,
+                       std::span<const float> bx,
+                       std::span<const float> by,
+                       std::span<const float> bz,
+                       std::span<float> out, std::size_t count);
 
 struct CpuFeatures
 {
     bool sse42 = false;
     bool avx2 = false;
+    // True only when the OS has enabled both XMM and YMM state in XCR0.
     bool osxsave = false;
 };
 
 CpuFeatures DetectCpuFeatures();
+
+// One-time cached selection for hot paths: no CPUID per call, and the
+// function pointer is initialized before worker threads start.
+DistanceBatchFn DefaultDistanceBatchFn();
 
 // Selection rule (mirrored in verify/verify_dispatch.py):
 //   forceScalar              -> scalar

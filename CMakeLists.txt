@@ -86,7 +86,7 @@ endfunction()
 # ---------------------------------------------------------------- host code
 add_library(template_base STATIC
     src/dispatch.cpp
-    src/base/distance_scalar.cpp
+    src/base/isa/distance_scalar.cpp
     src/isa/avx2/distance_avx2.cpp)
 target_include_directories(template_base PUBLIC include)
 template_warnings(template_base)
@@ -245,7 +245,7 @@ if(TEMPLATE_BUILD_EXTENSION)
         add_library(template_ext SHARED
             src/extension.cpp
             src/dispatch.cpp
-            src/base/distance_scalar.cpp
+            src/base/isa/distance_scalar.cpp
             src/isa/avx2/distance_avx2.cpp
             "${SM_SDK_DIR}/public/smsdk_ext.cpp")
         # SDK glue is third-party code: keep -Werror for our sources only.
