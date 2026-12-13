@@ -47,7 +47,7 @@ scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
 
 ```bash
 # standard toolchain (Debian 12 + Clang 23 + 32-bit + sanitizers + z3/qemu)
-docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+docker pull ghcr.io/icecream8086/sm-cpp-dev:alpha-0.0.1
 bash scripts/build-dev-image.sh
 bash scripts/dev-shell.sh
 # inside the image: /work is this repository
