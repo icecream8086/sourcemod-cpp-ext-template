@@ -23,11 +23,18 @@ safety + `-Wunsafe-buffer-usage`）；发布二进制仍用 Debian 12 的静态 
 
 ## 标准镜像
 
-本地与 CI 使用同一个镜像（`containers/dev/Containerfile`）：
+本地与 CI 使用同一个已发布镜像：
+
+```bash
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+bash scripts/dev-shell.sh           # 进入 /work，仓库已挂载
+```
+
+需要改工具链时才本地重建：
 
 ```bash
 bash scripts/build-dev-image.sh     # 构建 localhost/sm-cpp-dev:23
-bash scripts/dev-shell.sh           # 进入 /work，仓库已挂载
+IMAGE=localhost/sm-cpp-dev:23 bash scripts/dev-shell.sh
 ```
 
 镜像固定为 Debian 12 + Clang 23 + 32 位 multilib + compiler-rt（ASan/UBSan

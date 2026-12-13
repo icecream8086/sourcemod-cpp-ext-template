@@ -12,7 +12,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 engine=${ENGINE:-podman}
-image=${IMAGE:-localhost/sm-cpp-dev:23}
+image=${IMAGE:-ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1}
 ccache_volume=${CCACHE_VOLUME:-sm-cpp-ccache}
 
 if [ "$#" -eq 0 ]; then

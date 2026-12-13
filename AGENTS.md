@@ -7,12 +7,19 @@
 标准开发镜像（推荐；与 CI 相同）：
 
 ```bash
-bash scripts/build-dev-image.sh     # Debian 12 + Clang 23 + 32 位 + sanitizer + z3/qemu
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
 bash scripts/dev-shell.sh           # 仓库挂载在 /work
 # 容器内：
 cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build -j
 ctest --test-dir build --output-on-failure
+```
+
+只有修改工具链时才本地重建镜像：
+
+```bash
+bash scripts/build-dev-image.sh     # localhost/sm-cpp-dev:23
+IMAGE=localhost/sm-cpp-dev:23 bash scripts/dev-shell.sh
 ```
 
 宿主机直连（严格模式是标准构建；必须装 `clang++-strict`，否则 configure 直接失败）：

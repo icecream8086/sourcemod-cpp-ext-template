@@ -43,17 +43,25 @@ cmake/check_glibc.cmake   GLIBC ceiling check
 scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
 ```
 
-## Quick start (host only)
+## Quick start (standard image)
 
 ```bash
 # standard toolchain (Debian 12 + Clang 23 + 32-bit + sanitizers + z3/qemu)
 docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
-bash scripts/build-dev-image.sh
 bash scripts/dev-shell.sh
 # inside the image: /work is this repository
 cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build -j
 ctest --test-dir build --output-on-failure
+```
+
+`scripts/dev-shell.sh`, `scripts/check-lifetime.sh` and the SDK layer default to
+the published image above. Rebuild the image locally only when changing the
+toolchain:
+
+```bash
+bash scripts/build-dev-image.sh   # -> localhost/sm-cpp-dev:23
+IMAGE=localhost/sm-cpp-dev:23 bash scripts/dev-shell.sh
 ```
 
 Native host builds work too; **strict mode is the standard build**, so

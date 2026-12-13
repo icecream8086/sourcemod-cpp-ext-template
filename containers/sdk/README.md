@@ -83,7 +83,7 @@ If you already have a SourceMod/HL2SDK tree, skip the SDK image entirely:
 podman run --rm -it -v "$PWD:/work" -w /work \
   -v /path/to/sourcemod:/sdk/sourcemod:ro \
   -v /path/to/hl2sdk:/sdk/hl2sdk:ro \
-  localhost/sm-cpp-dev:23 bash
+  ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1 bash
 ```
 
 ## CI

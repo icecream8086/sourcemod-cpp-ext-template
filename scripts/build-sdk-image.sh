@@ -10,7 +10,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 engine=${ENGINE:-podman}
-base=${BASE_IMAGE:-localhost/sm-cpp-dev:23}
+base=${BASE_IMAGE:-ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1}
 image=${SDK_IMAGE:-localhost/sm-cpp-sdk:cs2-64}
 github_proxy=${GITHUB_PROXY-https://ghfast.top/}
 

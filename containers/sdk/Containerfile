@@ -12,7 +12,7 @@
 # Adapt the pinned commits/URLs for your game (see containers/sdk/README.md).
 # Build with `--build-arg BASE_IMAGE=...` if your base tag differs.
 
-ARG BASE_IMAGE=localhost/sm-cpp-dev:23
+ARG BASE_IMAGE=ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
 FROM ${BASE_IMAGE}
 
 ARG GITHUB_PROXY=""
