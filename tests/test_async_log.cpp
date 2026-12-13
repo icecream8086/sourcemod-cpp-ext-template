@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 
 namespace
@@ -14,7 +15,7 @@ void Check(bool condition, const char *what)
 {
     if (!condition)
     {
-        std::printf("FAIL: %s\n", what);
+        std::cerr << "FAIL: " << what << '\n';
         ++g_Failures;
     }
 }

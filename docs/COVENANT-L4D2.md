@@ -26,7 +26,9 @@ ctest --test-dir build-strict --output-on-failure
 
 | 硬规矩 | 模板落点 |
 |---|---|
-| 编译期拉满 | `clang++-strict`：`-std=c++20 -Xclang -fexperimental-lifetime-safety -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -Werror` |
+| 编译期拉满 | `clang++-strict`：`-std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -Wdangling -Wdangling-gsl -Wreturn-stack-address -Warray-bounds -Warray-bounds-pointer-arithmetic -Wconditional-uninitialized -D_GLIBCXX_ASSERTIONS -fstack-protector-strong -fstrict-flex-arrays=3 -Werror` |
+| lifetime 分析 | Clang 23 `-Wlifetime-safety`（错误级）；strict wrapper 要求 Clang 23，旧编译器直接失败 |
+| 缓冲区边界 | 项目源码与 tests 编译时加 `-Wunsafe-buffer-usage`；vendored/SDK 头保持 `-isystem` 豁免 |
 | lifetime 注解 | `#include <strict/lifetime.hpp>`，返回引用/指针且寿命挂在入参或 `*this` 上 → `STRICT_LIFETIMEBOUND` |
 | 线程安全 | 后台线程只入队；回主线程再调 SM/引擎 API；文件日志走 `template_ext::AsyncLog`，worker 只做 sink |
 | 地址不硬编码 | 按名/签名+相对偏移+BuildID 校验；多候选，防误命中 |

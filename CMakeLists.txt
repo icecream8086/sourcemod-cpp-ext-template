@@ -1,5 +1,43 @@
 cmake_minimum_required(VERSION 3.16)
+
+# L4D2 default profile: clang++-strict + C++20. An explicit
+# -DCMAKE_TOOLCHAIN_FILE still wins; if the wrapper is absent, fall back to the
+# host compiler with a visible status line instead of failing configure.
+if(NOT CMAKE_TOOLCHAIN_FILE AND NOT CMAKE_CXX_COMPILER)
+    find_program(TEMPLATE_DEFAULT_STRICT_CXX NAMES clang++-strict)
+    if(TEMPLATE_DEFAULT_STRICT_CXX)
+        set(CMAKE_TOOLCHAIN_FILE
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/toolchains/clang-strict.cmake"
+            CACHE FILEPATH "Default L4D2 strict toolchain" FORCE)
+    else()
+        message(WARNING
+            "clang++-strict not found: falling back to the host compiler. "
+            "The L4D2 strict profile (lifetime annotations, ABI/GLIBC checks, "
+            "-Werror set) is NOT active. Install scripts/clang-strict.sh as "
+            "clang++-strict in PATH, or pass -DCMAKE_TOOLCHAIN_FILE explicitly.")
+    endif()
+endif()
+
 project(sourcemod_cpp_ext_template LANGUAGES CXX)
+
+# The template's selling point is Clang's safety analysis. Make it explicit
+# when the selected compiler does not carry the strict wrapper, instead of
+# silently producing a weaker build.
+if(NOT CMAKE_CXX_COMPILER MATCHES "clang\\+\\+-strict")
+    message(WARNING
+        "Strict profile is NOT active: compiler is '${CMAKE_CXX_COMPILER}'. "
+        "Use clang++-strict (Clang 23) for -Wlifetime-safety and "
+        "-Wunsafe-buffer-usage; see docs/TOOLCHAIN-MATRIX.md.")
+endif()
+
+# GCC can still compile the template, but without the Clang 23 safety checks.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    message(WARNING
+        "GCC is not the supported compiler for this template. The L4D2 strict "
+        "profile (Clang 23 -Wlifetime-safety and -Wunsafe-buffer-usage) is only "
+        "active with clang++-strict; GCC builds are best-effort and do not "
+        "provide the same safety guarantees.")
+endif()
 
 set(TEMPLATE_CXX_STANDARD "20" CACHE STRING
     "C++ standard for host code and the extension (17 | 20; 20 works with clang)")
@@ -73,6 +111,11 @@ endif()
 
 if(NOT "${TEMPLATE_SANITIZE}" STREQUAL "")
     message(STATUS "Host sanitizers enabled: ${TEMPLATE_SANITIZE}")
+    if(TEMPLATE_STATIC_LIBSTDCXX)
+        message(STATUS "Sanitizers require shared libstdc++; forcing TEMPLATE_STATIC_LIBSTDCXX=OFF")
+        set(TEMPLATE_STATIC_LIBSTDCXX OFF CACHE BOOL
+            "Link libstdc++ statically (recommended for game extensions)" FORCE)
+    endif()
     add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${TEMPLATE_SANITIZE})
 endif()
@@ -83,12 +126,31 @@ function(template_warnings target)
     endif()
 endfunction()
 
+# Project sources are span/buffer-safe and stay that way: Clang's
+# -Wunsafe-buffer-usage is enforced on our code (never on vendored headers,
+# which are included with SYSTEM). GCC does not know the flag.
+set(TEMPLATE_UNSAFE_BUFFER_FLAGS "")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set(TEMPLATE_UNSAFE_BUFFER_FLAGS "-Wunsafe-buffer-usage")
+endif()
+
+function(template_bounds_enforced)
+    if(TEMPLATE_UNSAFE_BUFFER_FLAGS)
+        set_source_files_properties(${ARGN}
+            PROPERTIES COMPILE_OPTIONS "${TEMPLATE_UNSAFE_BUFFER_FLAGS}")
+    endif()
+endfunction()
+
 # ---------------------------------------------------------------- host code
 add_library(template_base STATIC
     src/dispatch.cpp
     src/base/isa/distance_scalar.cpp
     src/isa/avx2/distance_avx2.cpp)
 target_include_directories(template_base PUBLIC include)
+template_bounds_enforced(
+    src/dispatch.cpp
+    src/base/isa/distance_scalar.cpp
+    src/isa/avx2/distance_avx2.cpp)
 template_warnings(template_base)
 
 # Reusable asynchronous file logger. It is a separate target so an extension
@@ -108,22 +170,26 @@ if(TEMPLATE_BUILD_TESTS)
     enable_testing()
     add_executable(template_tests tests/test_distance.cpp)
     target_link_libraries(template_tests PRIVATE template_base)
+    template_bounds_enforced(tests/test_distance.cpp)
     template_warnings(template_tests)
     add_test(NAME distance COMMAND template_tests)
 
     add_executable(smoke_dispatch tests/smoke_dispatch.cpp)
     target_link_libraries(smoke_dispatch PRIVATE template_base)
+    template_bounds_enforced(tests/smoke_dispatch.cpp)
     template_warnings(smoke_dispatch)
     add_test(NAME smoke_dispatch COMMAND smoke_dispatch)
     set_tests_properties(smoke_dispatch PROPERTIES LABELS "smoke;isa")
 
     add_executable(template_path_tests tests/test_paths.cpp)
     target_link_libraries(template_path_tests PRIVATE template_base)
+    template_bounds_enforced(tests/test_paths.cpp)
     template_warnings(template_path_tests)
     add_test(NAME template_paths COMMAND template_path_tests)
 
     add_executable(smoke_edge tests/smoke_edge.cpp)
     target_link_libraries(smoke_edge PRIVATE template_base)
+    template_bounds_enforced(tests/smoke_edge.cpp)
     template_warnings(smoke_edge)
     add_test(NAME smoke_edge COMMAND smoke_edge)
     set_tests_properties(smoke_edge PROPERTIES LABELS "smoke;isa")
@@ -136,17 +202,20 @@ if(TEMPLATE_BUILD_TESTS)
         third_party/spdlog/include)
     target_compile_features(third_party_tests PRIVATE cxx_std_20)
     target_link_libraries(third_party_tests PRIVATE pthread)
+    # This TU exists to compile vendored headers; their buffers are not ours.
     template_warnings(third_party_tests)
     add_test(NAME third_party COMMAND third_party_tests)
 
     add_executable(async_log_tests tests/test_async_log.cpp)
     target_link_libraries(async_log_tests PRIVATE template_async_log)
+    template_bounds_enforced(tests/test_async_log.cpp)
     template_warnings(async_log_tests)
     add_test(NAME async_log COMMAND async_log_tests)
 
     add_executable(build_info_tests tests/test_build_info.cpp)
     target_include_directories(build_info_tests PRIVATE include)
     target_compile_features(build_info_tests PRIVATE cxx_std_20)
+    template_bounds_enforced(tests/test_build_info.cpp)
     template_warnings(build_info_tests)
     add_test(NAME build_info COMMAND build_info_tests)
 
@@ -161,6 +230,9 @@ if(TEMPLATE_BUILD_BENCH)
     add_executable(template_bench bench/bench_distance.cpp)
     target_include_directories(template_bench PRIVATE third_party/nanobench)
     target_link_libraries(template_bench PRIVATE template_base)
+    # nanobench is vendored; a benchmark must build even when a new warning
+    # fires inside the harness.
+    target_compile_options(template_bench PRIVATE -Wno-error)
 endif()
 
 # --------------------------------------------------------- formal verification
@@ -251,6 +323,13 @@ if(TEMPLATE_BUILD_EXTENSION)
         # SDK glue is third-party code: keep -Werror for our sources only.
         set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
             PROPERTIES COMPILE_OPTIONS "-Wno-error")
+        # SourcePawn hands the native a `const cell_t *params` whose length is
+        # not in the type; that glue stays outside the bounds-warning set, like
+        # SDK headers. The primitive sources themselves stay enforced.
+        template_bounds_enforced(
+            src/dispatch.cpp
+            src/base/isa/distance_scalar.cpp
+            src/isa/avx2/distance_avx2.cpp)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_sources(template_ext PRIVATE src/base/async_log.cpp)
         endif()

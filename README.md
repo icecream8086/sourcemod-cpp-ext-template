@@ -4,8 +4,8 @@ A reusable template for SourceMod C++ extensions with:
 
 - **32-bit and 64-bit targets** (`TEMPLATE_ARCH=32|64|native`) — L4D2 is 32-bit i386, but SourceMod also runs on 64-bit games;
 - **CMake** build (extension target + host-side tests/bench),
-- **runtime ISA dispatch** (CPUID detection + function pointers + scalar fallback),
-- **fool-proof C++ API** (bool-returning primitives, null/overflow guards, static ABI assertions),
+- **runtime ISA dispatch** (CPUID + XCR0 detection, one-time cached function pointer, scalar fallback),
+- **fool-proof C++ API** (span-based primitives, bool returns, extent/overflow guards, static ABI assertions),
 - **bounded async logging** (`template_ext::AsyncLog`: game thread only enqueues, a worker owns all file I/O; discard-new instead of blocking),
 - **destructive smoke tests** (unsupported ISA paths, edge sizes, forced scalar, disabled-AVX2 build, sanitizers),
 - **Z3 formal checks** for dispatch safety, completeness and algorithm invariants,
@@ -25,9 +25,10 @@ See `docs/ISA.md` for ISA/ABI rules and `AGENTS.md` for the contribution/DoD che
 ```text
 include/template_ext/     public headers + contracts + static assertions
 src/extension.cpp         SourceMod extension glue (optional target)
-src/base/                 scalar reference implementations + async_log.cpp
+src/base/isa/             scalar reference implementations
+src/base/async_log.cpp    bounded async logger
 src/isa/avx2/             ISA variants (target attribute, not global -mavx2)
-src/dispatch.cpp          CPUID detection + selection rule
+src/dispatch.cpp          CPUID/XCR0 detection + cached selection rule
 spec/                     human-readable contracts / invariants
 verify/                   Z3 models (dispatch, completeness, distance, sorting)
 tests/                    host-side tests + destructive smoke tests
@@ -44,7 +45,7 @@ scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
 ## Quick start (host only)
 
 ```bash
-# native 64-bit host
+# strict profile is the default when clang++-strict is in PATH
 cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build -j
 ctest --test-dir build --output-on-failure
@@ -58,12 +59,16 @@ ctest --test-dir build32 --output-on-failure
 # sanitizers
 cmake -S . -B build-san -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_SANITIZE=address,undefined
 
-# L4D2 strict profile (clang++-strict + lifetime annotations)
+# explicit L4D2 strict profile (same toolchain, pinned)
 cmake -S . -B build-strict \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
   -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failure
 ```
+
+If `clang++-strict` is absent, configure falls back to the host compiler with a
+visible warning: the strict flag set (lifetime + bounds checks) is then **not**
+active.
 
 Formal checks (requires `pip install z3-solver`):
 
@@ -73,11 +78,13 @@ cmake --build build --target verify
 
 ## API fool-proofing
 
-The primitive returns `bool` and validates its arguments:
+The primitive takes spans, so the buffer extent travels with the pointer, and
+returns `bool`:
 ```cpp
-using DistanceBatchFn = bool (*)(...);
+using DistanceBatchFn = bool (*)(std::span<const float> ax, /* ... */
+                                 std::span<float> out, std::size_t count);
 
-bool ValidDistanceBatch(...);   // rejects nulls (count>0) and count*3 overflow
+bool ValidDistanceBatch(...);   // rejects count*3 overflow and short spans
 ```
 
 Implementations return `false` instead of crashing on invalid input; the
@@ -127,11 +134,13 @@ The output is `template.ext.2.l4d2.so` (32-bit i386) with
 
 ## ISA dispatch pattern
 
-- The AVX2 function uses `__attribute__((target("avx2,fma")))`; the rest of the
-  translation unit stays baseline. Do **not** compile the whole extension with
-  `-mavx2` (CMake rejects explicit flags; `docs/ISA.md` explains distro baselines).
-- `dispatch.cpp` reads CPUID once, then `SelectDistanceBatchFn` returns either
-  `DistanceBatchScalar` or `DistanceBatchAVX2`.
+- The AVX2 function uses `__attribute__((target("avx2,fma"), noinline))`; the
+  rest of the translation unit stays baseline. Do **not** compile the whole
+  extension with `-mavx2` (CMake rejects explicit flags; `docs/ISA.md` explains
+  distro baselines).
+- `DetectCpuFeatures()` reads CPUID.1, CPUID.7 and XCR0 (`xgetbv`) once;
+  `DefaultDistanceBatchFn()` caches the selection in a function-local static.
+  Hot paths call the cached pointer, never CPUID.
 - A scalar implementation must always exist. Add ConVar/env overrides in real
   extensions.
 
@@ -183,14 +192,18 @@ SourceMod 只有当扩展 `.so` 旁边存在空的 `<name>.autoload` 时才会�
 
 ## Lifetime safety
 
-Debian 12 发布镜像的 clang 14 **不支持** `-fexperimental-lifetime-safety`，strict wrapper 会静默跳过。
-需要显式跑：
+`clang++-strict` requires **Clang 23** and always enables `-Wlifetime-safety`
+(errors). Older compilers fail fast with an explicit message instead of
+silently skipping the analysis.
 
 ```bash
-bash scripts/check-lifetime.sh   # Fedora clang 21 镜像，STRICT_REQUIRE_LIFETIME=1
+bash scripts/check-lifetime.sh   # containerized Clang 23 strict build
 ```
 
-`STRICT_REQUIRE_LIFETIME=1` 会让不支持的编译器直接失败，而不是悄悄跳过。
+`STRICT_LIFETIME_PERMISSIVE=1` downgrades the known
+`-Wlifetime-safety-invalidation` diagnostics for evaluation runs.
+`STRICT_UNSAFE_BUFFER=1` additionally opts a TU into `-Wunsafe-buffer-usage`
+(the template's own sources already set it per file).
 
 
-工具链/“Fedora 检查、Debian 发布”的隐性约定见 [docs/TOOLCHAIN-MATRIX.md](docs/TOOLCHAIN-MATRIX.md)。
+工具链（Clang 23 主门禁、Debian 12 发布）的约定见 [docs/TOOLCHAIN-MATRIX.md](docs/TOOLCHAIN-MATRIX.md)。

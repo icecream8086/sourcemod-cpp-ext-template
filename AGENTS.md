@@ -19,14 +19,15 @@ cmake --build build-san -j && ctest --test-dir build-san --output-on-failure
 python3 -m pip install z3-solver
 cmake --build build --target verify
 
-# L4D2 强制 strict profile（clang++-strict + lifetime 注解）
+# L4D2 强制 strict profile（默认即 clang++-strict + C++20；显式指定可覆盖）
 cmake -S . -B build-strict \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
   -DTEMPLATE_BUILD_EXTENSION=OFF
 cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failure
 ```
 
-Lifetime safety（clang 21 才支持；Debian 12 发布镜像会跳过；约定与边界见 `docs/TOOLCHAIN-MATRIX.md`）：
+Lifetime safety（固定 Clang 23 + `-Wlifetime-safety`；wrapper 不支持就直接失败，
+不再静默跳过；约定与边界见 `docs/TOOLCHAIN-MATRIX.md`）：
 
 ```bash
 bash scripts/check-lifetime.sh
@@ -52,9 +53,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 1. **不要**加全局 `-mavx2` / `-march=native`（CMake 拦截显式 flag；发行版默认可能仍是 x86-64-v3，发布构建请用目标基线工具链）；
 2. **不要**在业务代码直接调用 `DistanceBatchAVX2` 等 ISA 函数——只能通过 `SelectDistanceBatchFn`；
 3. **不要**删除标量实现或让它与 ISA 版本不一致；
-4. **不要**写"假定输入一定合法"的 API：新原语必须返回 `bool` 并用 `Valid*` 守卫空指针/乘法溢出；
+4. **不要**写"假定输入一定合法"的 API：新原语用 `std::span` 接收缓冲区，必须返回 `bool` 并用 `Valid*` 守卫 span 长度/乘法溢出；
 5. **不要**跳过 smoke / sanitizer / verify 就提交；
-6. **不要**在热路径里反复 `cpuid`/`__builtin_cpu_supports`；
+6. **不要**在热路径里反复 `cpuid`/`xgetbv`——用 `Default<Primitive>Fn()` 缓存；
 7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native 与 32 位构建都跑；
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
 9. **不要**在游戏线程直接使用同步日志（`spdlog::info`、直接文件 `fopen/fprintf`）；需要文件日志用 `template_ext::AsyncLog`，worker 不调 SM/引擎 API，见 `docs/ASYNC-LOGGING.md`；
@@ -63,10 +64,10 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 ## 新增原语 / ISA 变体
 
 1. 在 `include/<ext>/` 写契约（SoA 优先）+ 编译期 `static_assert`（float 宽度、指针宽度）；
-2. 定义 `Valid<Primitive>`（空指针、`count * stride` 溢出）并让实现返回 `bool`；
-3. `src/base/` 写标量参考实现；
-4. `src/isa/<isa>/` 写变体，函数加 `__attribute__((target("<isa>")))`；
-5. `src/dispatch.cpp` 增加检测与选择（force scalar 最高优先级）；
+2. 定义 `Valid<Primitive>`（span 长度、`count * stride` 溢出）并让实现返回 `bool`；
+3. `src/base/isa/` 写标量参考实现；
+4. `src/isa/<isa>/` 写变体，函数加 `__attribute__((target("<isa>"), noinline))`；
+5. `src/dispatch.cpp` 增加检测（CPUID/XCR0）与选择（force scalar 最高优先级），并提供缓存的 `Default*Fn()`；
 6. `verify/verify_dispatch.py`（L3）与 `verify_completeness.py`（L4）同步；
 7. `verify/verify_<primitive>.py` 增加 L2 证明；
 8. `tests/smoke_*.cpp` 增加边界/不支持路径/null/溢出用例；
@@ -75,14 +76,15 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 ## 完成定义（DoD）
 
 - [ ] 标量 + ISA 两个实现，结果一致（count=0/奇数/批量边界/非对齐/NaN/Inf）
-- [ ] 非法输入返回 `false`，不崩（null、超大 count）
+- [ ] 非法输入返回 `false`，不崩（空 span、超大 count）
 - [ ] `ctest -L smoke` 通过
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build --target verify` 通过（L1–L4）
 - [ ] `TEMPLATE_ARCH=32` 与 native 构建都通过
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
-- [ ] `bash scripts/check-lifetime.sh` 通过（Fedora clang 21；Debian 发布镜像不含此检查）
+- [ ] `bash scripts/check-lifetime.sh` 通过（Clang 23 strict 镜像）
+- [ ] 项目源码与 tests 在 `-Wunsafe-buffer-usage` 下编译通过（vendored/SDK 头保持 `-isystem`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
 - [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建）
 - [ ] 字符串 native 使用 `NativeString`，`check_native_abi.sh` 通过
