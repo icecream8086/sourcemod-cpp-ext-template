@@ -41,9 +41,15 @@ bash scripts/build-dev-image.sh                  # podman (default)
 ENGINE=docker bash scripts/build-dev-image.sh    # docker
 ```
 
+Rebuilds reuse downloaded `.deb` files from `~/.cache/sm-cpp-build/apt`
+(override with `SM_CPP_BUILD_CACHE=...`); podman builds also pass `--layers`.
+Set `BUILD_NETWORK=host` if the rootless build network is flaky.
+
 ## Prebuilt image
 
-Release tags are published to GHCR by `.github/workflows/image.yml`:
+Release tags are published to GHCR by `.github/workflows/image.yml`. Each
+publish also gets a content-hash tag (`Containerfile` + `clang-strict.sh`),
+which CI uses to pull the image instead of rebuilding it:
 
 ```bash
 docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1

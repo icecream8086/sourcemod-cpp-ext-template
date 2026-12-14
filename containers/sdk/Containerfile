@@ -33,8 +33,17 @@ RUN set -eux; \
              /opt/sdk64/hl2sdk; \
     fetch() { \
         url="$1"; out="$2"; sum="$3"; \
-        curl -fsSL -o "$out" "${GITHUB_PROXY}${url}"; \
-        echo "$sum  $out" | sha256sum -c -; \
+        for attempt in 1 2 3; do \
+            if curl -fL --retry 5 --retry-delay 2 --connect-timeout 30 --max-time 600 \
+                    -o "$out" "${GITHUB_PROXY}${url}" \
+               && echo "$sum  $out" | sha256sum -c -; then \
+                return 0; \
+            fi; \
+            rm -f "$out"; \
+            sleep 2; \
+        done; \
+        echo "failed to fetch $url" >&2; \
+        return 1; \
     }; \
     fetch "https://github.com/alliedmodders/sourcemod/archive/${SOURCEMOD_COMMIT}.tar.gz" \
           /tmp/sourcemod.tar.gz "${SOURCEMOD_SHA256}"; \

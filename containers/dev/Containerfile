@@ -40,6 +40,14 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# Keep downloaded .debs so scripts/build-dev-image.sh can bind-mount a host
+# cache at /var/cache/apt/archives and skip re-downloading LLVM on rebuild.
+RUN rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf '%s\n' \
+        'APT::Keep-Downloaded-Packages "true";' \
+        'Binary::apt::APT::Keep-Downloaded-Packages "true";' \
+        > /etc/apt/apt.conf.d/99keep-downloaded
+
 # Point Debian's apt at the requested mirror (deb822 or classic sources).
 RUN set -eux; \
     for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do \
@@ -104,6 +112,10 @@ RUN set -eux; \
         clang++ -m32 -static-libstdc++ -x c++ - -o /tmp/m32cxx && /tmp/m32cxx; \
     printf '#include <iostream>\nint main(){std::cout << "m64-cxx-ok\\n";}\n' | \
         clang++ -static-libstdc++ -x c++ - -o /tmp/m64cxx && /tmp/m64cxx; \
+    file /tmp/m32cxx | grep -q 'ELF 32-bit'; \
+    file /tmp/m64cxx | grep -q 'ELF 64-bit'; \
+    ! ldd /tmp/m32cxx | grep -q libstdc++; \
+    ! ldd /tmp/m64cxx | grep -q libstdc++; \
     printf '#include <link.h>\n#include <elf.h>\nint main(){return 0;}\n' | \
         clang++ -m32 -x c++ - -o /tmp/m32hdr && /tmp/m32hdr; \
     printf 'int main(){int *p = new int[2]; delete[] p; return 0;}\n' | \

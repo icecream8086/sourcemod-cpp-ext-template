@@ -10,7 +10,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve dev image
+        id: image
+        shell: bash
+        run: |
+          hash=$(sha256sum containers/dev/Containerfile scripts/clang-strict.sh \
+                 | sha256sum | cut -c1-16)
+          echo "ref=ghcr.io/${{ github.repository }}:${hash}" >> "$GITHUB_OUTPUT"
+
+      - name: Pull dev image
+        id: pull
+        continue-on-error: true
+        run: docker pull "${{ steps.image.outputs.ref }}"
+
+      - name: Tag pulled image
+        if: steps.pull.outcome == 'success'
+        run: docker tag "${{ steps.image.outputs.ref }}" sm-cpp-dev:23
+
       - name: Build standard image
+        if: steps.pull.outcome != 'success'
         run: docker build -f containers/dev/Containerfile -t sm-cpp-dev:23 .
 
       - name: Strict native tests

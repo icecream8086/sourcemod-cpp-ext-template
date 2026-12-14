@@ -16,11 +16,26 @@ llvm_apt_base=${LLVM_APT_BASE:-https://mirrors.tuna.tsinghua.edu.cn/llvm-apt/boo
 debian_mirror=${DEBIAN_MIRROR:-http://mirrors.tuna.tsinghua.edu.cn/debian}
 debian_security_mirror=${DEBIAN_SECURITY_MIRROR:-http://mirrors.tuna.tsinghua.edu.cn/debian-security}
 
-exec "$engine" build \
-    --file "$here/containers/dev/Containerfile" \
-    --build-arg "LLVM_VERSION=${llvm_version}" \
-    --build-arg "LLVM_APT_BASE=${llvm_apt_base}" \
-    --build-arg "DEBIAN_MIRROR=${debian_mirror}" \
-    --build-arg "DEBIAN_SECURITY_MIRROR=${debian_security_mirror}" \
-    --tag "$image" \
-    "$here"
+# Reuse downloaded .debs between rebuilds (LLVM is the expensive part).
+cache=${SM_CPP_BUILD_CACHE:-$HOME/.cache/sm-cpp-build}
+mkdir -p "$cache/apt"
+
+build_args=(
+    --file "$here/containers/dev/Containerfile"
+    --build-arg "LLVM_VERSION=${llvm_version}"
+    --build-arg "LLVM_APT_BASE=${llvm_apt_base}"
+    --build-arg "DEBIAN_MIRROR=${debian_mirror}"
+    --build-arg "DEBIAN_SECURITY_MIRROR=${debian_security_mirror}"
+    --tag "$image"
+    --layers
+)
+
+# podman accepts bind mounts on build; docker does not, so only use them there.
+if [ "$engine" = "podman" ]; then
+    build_args+=(-v "$cache/apt:/var/cache/apt/archives:rw")
+fi
+if [ "${BUILD_NETWORK:-}" = "host" ]; then
+    build_args+=(--network host)
+fi
+
+exec "$engine" build "${build_args[@]}" "$here"
