@@ -6,6 +6,7 @@ A reusable template for SourceMod C++ extensions with:
 - **CMake** build (extension target + host-side tests/bench),
 - **runtime ISA dispatch** (CPUID + XCR0 detection, one-time cached function pointer, scalar fallback),
 - **fool-proof C++ API** (span-based primitives, bool returns, extent/overflow guards, static ABI assertions),
+- **kernel-style module boundaries** (`template_contracts` ports, `template_base` kernel, `src/platform` adapters, composition root in `src/extension`; enforced by CTest architecture checks) — see `docs/ARCHITECTURE.md`,
 - **bounded async logging** (`template_ext::AsyncLog`: game thread only enqueues, a worker owns all file I/O; discard-new instead of blocking),
 - **destructive smoke tests** (unsupported ISA paths, edge sizes, forced scalar, disabled-AVX2 build, sanitizers),
 - **Z3 formal checks** for dispatch safety, completeness and algorithm invariants,
@@ -23,10 +24,11 @@ See `docs/ISA.md` for ISA/ABI rules and `AGENTS.md` for the contribution/DoD che
 ## Layout
 
 ```text
-include/template_ext/     public headers + contracts + static assertions
-src/extension.cpp         SourceMod extension glue (optional target)
+include/template_ext/     kernel public ports/contracts + adapter public headers
+include/extension/        extension-only SourceMod headers (native_args.h)
+src/extension/            SourceMod adapter + composition root (optional target)
+src/platform/             WorkerPool and AsyncLog adapters
 src/base/isa/             scalar reference implementations
-src/base/async_log.cpp    bounded async logger
 src/isa/avx2/             ISA variants (target attribute, not global -mavx2)
 src/dispatch.cpp          CPUID/XCR0 detection + cached selection rule
 spec/                     human-readable contracts / invariants
@@ -35,12 +37,14 @@ tests/                    host-side tests + destructive smoke tests (hand-rolled
 bench/                    nanobench benchmark
 third_party/              vendored header-only wheels
 containers/dev/           standard development image (Clang 23 + 32-bit + sanitizers)
+docs/ARCHITECTURE.md      kernel-style modules, ports, adapters, composition root
 docs/ASYNC-LOGGING.md     bounded worker-thread logging rules
 docs/ISA.md               ISA/ABI rules
 docs/ABI.md               extension ABI/load gate
 docs/ADAPTER.md           SourceMod adapter pitfalls (SDKHooks/timer/EntRef)
 cmake/check_glibc.cmake   GLIBC ceiling check
 scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
+scripts/check_module_boundaries.py  architecture gate + self-test
 ```
 
 ## Quick start (standard image)
@@ -116,20 +120,27 @@ extension native maps `false` to `0`.
 
 ## Async logging
 
-`template_ext::AsyncLog` keeps file I/O off the game thread. Build it as a
-separate target (or add `src/base/async_log.cpp` to your extension) and read
-`docs/ASYNC-LOGGING.md` before using it.
+`template_ext::AsyncLog` keeps file I/O off the game thread and implements the
+`EventSink` output port. Link the `template_async_log` target when you use it
+and read `docs/ASYNC-LOGGING.md` before using it.
 
 ```cpp
 template_ext::AsyncLog log;
 template_ext::AsyncLogConfig cfg;
 cfg.path = ".../logs/myext.log";
 cfg.queue_size = 8192;
-if (log.Start(cfg))
+const template_ext::Result<void> started = log.Start(cfg);
+if (started)
     log.Info("probe: selected=avx2");
+else
+{
+    // started.error().kind is InvalidArgument or Io; .message has details.
+}
 ...
 log.Stop();   // join worker in SDK_OnUnload
 ```
+
+`Start` returns `Result<void>`; failure does not throw.
 
 Do **not** call global `spdlog::info()` from game-thread code; that is a
 synchronous sink and defeats the queue.

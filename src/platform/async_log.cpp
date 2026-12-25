@@ -1,5 +1,6 @@
 #include "template_ext/async_log.h"
 
+#include <exception>
 #include <memory>
 #include <string>
 
@@ -48,10 +49,12 @@ AsyncLog::~AsyncLog()
     Stop();
 }
 
-bool AsyncLog::Start(const AsyncLogConfig &config)
+Result<void> AsyncLog::Start(const AsyncLogConfig &config)
 {
-    if (impl_ || config.path.empty())
-        return false;
+    if (impl_)
+        return Fail(ErrorKind::InvalidArgument, "async log already started");
+    if (config.path.empty())
+        return Fail(ErrorKind::InvalidArgument, "async log path is empty");
 
     try
     {
@@ -70,11 +73,16 @@ bool AsyncLog::Start(const AsyncLogConfig &config)
         impl->pool = std::move(pool);
         impl->logger = std::move(logger);
         impl_ = std::move(impl);
-        return true;
+        return {};
+    }
+    catch (const std::exception &error)
+    {
+        return Fail(ErrorKind::Io,
+                    std::string("failed to open async log: ") + error.what());
     }
     catch (...)
     {
-        return false;
+        return Fail(ErrorKind::Io, "failed to open async log");
     }
 }
 
@@ -110,6 +118,11 @@ void AsyncLog::Log(LogLevel level, std::string_view message) noexcept
     {
         // Logging must never unwind through an engine callback.
     }
+}
+
+void AsyncLog::Publish(const LogEvent &event) noexcept
+{
+    Log(event.level, event.message);
 }
 
 void AsyncLog::Flush() noexcept

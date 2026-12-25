@@ -15,6 +15,7 @@ extension.
 | `spscqueue/` | https://github.com/rigtorp/SPSCQueue | MIT | SPSC 队列备选 | 已编译 smoke，未接入业务 |
 | `tinyfsm/` | https://github.com/digint/tinyfsm | MIT | 轻量状态机 | 已编译 smoke，未接入业务 |
 | `spdlog/` | https://github.com/gabime/spdlog | MIT | 异步/多 sink 日志 | **已接入** `template_ext::AsyncLog`（worker 线程写文件，队列满丢弃） |
+| `tl_expected/` | https://github.com/TartanLlama/expected | CC0 | `Result<T>` 错误传播（C++20 下的 `std::expected` 回移） | **已接入** `template_ext/result.h`（仅头文件，经 `template_contracts` 的 SYSTEM include 暴露） |
 | `googletest/` | https://github.com/google/googletest（Debian 1.12.1 source） | BSD-3-Clause | host-side 测试框架（gtest + gmock） | **仅测试**：`template_gtest_smoke`，不进扩展 |
 
 ## 为什么是这几个
@@ -32,4 +33,3 @@ AVX2/SSE 相关的 `highway`、`xsimd` **没有 vendor**：它们的运行时分
 2. 在 `third_party/README.md` 登记来源、License、用途、是否接入；
 3. 不在业务代码里直接 `#include` 整库入口除非确实使用；
 4. 升级时单独提交，跑一遍 `ctest`、`check_isa` 与 `verify`。
-

@@ -3,11 +3,12 @@
 #include <array>
 #include <span>
 
-#include "template_ext/distance.h"
+#include "composition_root.h"
 
 namespace
 {
 extern sp_nativeinfo_t g_Natives[];
+template_ext::extension::Runtime g_Runtime;
 
 class TemplateExtension final : public SDKExtension
 {
@@ -18,20 +19,18 @@ public:
         (void)maxlen;
         (void)late;
 
-        const template_ext::CpuFeatures features = template_ext::DetectCpuFeatures();
-        const template_ext::DistanceBatchFn selected =
-            template_ext::DefaultDistanceBatchFn();
+        g_Runtime = template_ext::extension::MakeRuntime(false);
         g_pSM->LogMessage(myself,
                           "[template] isa: sse4.2=%d avx2=%d osxsave=%d selected=%s",
-                          features.sse42, features.avx2, features.osxsave,
-                          selected == &template_ext::DistanceBatchAVX2 ? "avx2"
-                                                                       : "scalar");
+                          g_Runtime.features.sse42, g_Runtime.features.avx2,
+                          g_Runtime.features.osxsave,
+                          g_Runtime.using_avx2 ? "avx2" : "scalar");
 
         sharesys->AddNatives(myself, g_Natives);
         return true;
     }
 
-    void SDK_OnUnload() override {}
+    void SDK_OnUnload() override { g_Runtime = {}; }
 
 public:
     static cell_t Native_Distance(IPluginContext *, const cell_t *params)
@@ -44,8 +43,9 @@ public:
         const std::array<float, 1> bz{sp_ctof(params[6])};
 
         float out = 0.0f;
-        const template_ext::DistanceBatchFn fn =
-            template_ext::DefaultDistanceBatchFn();
+        const template_ext::DistanceBatchFn fn = g_Runtime.distance;
+        if (fn == nullptr)
+            return 0;
         if (!fn(std::span<const float>(ax), std::span<const float>(ay),
                 std::span<const float>(az), std::span<const float>(bx),
                 std::span<const float>(by), std::span<const float>(bz),

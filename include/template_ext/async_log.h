@@ -1,22 +1,15 @@
 #pragma once
 
+#include "template_ext/event_sink.h"
+#include "template_ext/result.h"
+
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 
 namespace template_ext
 {
-enum class LogLevel : std::uint8_t
-{
-    Trace = 0,
-    Debug,
-    Info,
-    Warn,
-    Error,
-    Critical,
-};
 
 struct AsyncLogConfig
 {
@@ -37,7 +30,11 @@ struct AsyncLogConfig
 //
 // Formatting of `message` is still done by the caller (it receives a
 // string_view). Keep messages short and do not log per entity/per tick.
-class AsyncLog final
+//
+// AsyncLog is one concrete EventSink adapter: kernel/application code only
+// sees EventSink&, while the composition root decides whether the concrete
+// sink is AsyncLog or NullEventSink.
+class AsyncLog final : public EventSink
 {
 public:
     AsyncLog() noexcept;
@@ -46,7 +43,9 @@ public:
     AsyncLog(const AsyncLog &) = delete;
     AsyncLog &operator=(const AsyncLog &) = delete;
 
-    bool Start(const AsyncLogConfig &config);
+    // InvalidArgument for an empty path or a logger that is already started;
+    // Io when the underlying sink cannot be opened. Never throws.
+    [[nodiscard]] Result<void> Start(const AsyncLogConfig &config);
     void Stop() noexcept;
 
     bool Ready() const noexcept;
@@ -57,6 +56,8 @@ public:
     void Warn(std::string_view message) noexcept { Log(LogLevel::Warn, message); }
     void Error(std::string_view message) noexcept { Log(LogLevel::Error, message); }
     void Flush() noexcept;
+
+    void Publish(const LogEvent &event) noexcept override;
 
 private:
     struct Impl;

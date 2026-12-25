@@ -39,12 +39,14 @@ int main()
         config.path = path.string();
         config.queue_size = 64;
         config.level = template_ext::LogLevel::Info;
-        Check(log.Start(config), "start succeeds");
+        Check(log.Start(config).has_value(), "start succeeds");
         Check(log.Ready(), "logger is ready");
 
         log.Info("hello async");
         log.Warn("warn async");
         log.Error("error async");
+        log.Publish(template_ext::LogEvent{template_ext::LogLevel::Info,
+                                           "event async"});
         log.Flush();
         log.Stop();
         Check(!log.Ready(), "logger stops");
@@ -59,6 +61,8 @@ int main()
               "info message written");
         Check(contents.find("warn async") != std::string::npos,
               "warn message written");
+        Check(contents.find("event async") != std::string::npos,
+              "EventSink payload written");
         Check(contents.find("before-start") == std::string::npos,
               "message before Start is ignored");
     }
@@ -74,8 +78,18 @@ int main()
         }
         template_ext::AsyncLogConfig bad;
         bad.path = (blocker / "x.log").string();
-        Check(!log.Start(bad), "invalid path fails without throwing");
+        const template_ext::Result<void> started = log.Start(bad);
+        Check(!started.has_value(), "invalid path fails without throwing");
+        Check(started.error().kind == template_ext::ErrorKind::Io,
+              "invalid path is classified as Io");
         Check(!log.Ready(), "failed start leaves logger stopped");
+
+        template_ext::AsyncLogConfig empty;
+        const template_ext::Result<void> empty_start = log.Start(empty);
+        Check(!empty_start.has_value() &&
+                  empty_start.error().kind ==
+                      template_ext::ErrorKind::InvalidArgument,
+              "empty path is rejected as InvalidArgument");
         std::filesystem::remove(blocker);
     }
 

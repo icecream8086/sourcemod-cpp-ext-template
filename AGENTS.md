@@ -76,6 +76,33 @@ L4D2 服务器是 SM 1.12：用 1.12 头文件并设 `-DTEMPLATE_SM_API_MAX=8`�
 C++ 标准默认 20（`-DTEMPLATE_CXX_STANDARD=17|20` 可切；GCC12 + HL2SDK 有已知 ill-formed 构造，用 clang）；
 master 头文件会生成 extension API 11，服务器直接拒载。
 
+## 架构约束（内核式边界）
+
+完整说明见 `docs/ARCHITECTURE.md`。目标图：
+`template_contracts`（零依赖端口）→ `template_base`（ISA 内核）；
+`template_platform` / `template_async_log` 是适配器；`template_runtime`
+只做测试/扩展聚合；`template_ext` 通过 `template_runtime` 组合。
+
+1. 内核/应用代码只依赖端口头（`result.h`、`clock.h`、`executor.h`、
+   `event_sink.h`、`distance.h`），不 include `system_clock.h`、
+   `worker_pool.h`、`async_log.h`，更不 include spdlog / SourceMod SDK；
+2. `template_base` 不得链接 `template_async_log`、`template_platform`、
+   `template_ext` 或 `template_runtime`；`template_contracts` 保持零 link 依赖；
+3. 具体工厂（`DetectCpuFeatures`、`DefaultDistanceBatchFn`）只在
+   `src/dispatch.cpp` 与 `src/extension/composition_root.cpp` 调用；
+   `src/extension/extension.cpp` 只做 SDK 回调/native 翻译；
+4. `include/template_ext/` 是内核公共头；只依赖 SDK 的头
+   （`native_args.h`）放 `include/extension/template_ext/extension/`，
+   仅 `template_ext` 的私有 include 路径包含 `include/extension`；
+5. 新代码可失败 API 返回 `Result<T>`，错误用 `ErrorKind`；执行走
+   `TaskExecutor`，诊断走 `EventSink`；不要新增 `bool + out string`、
+   裸线程或私有日志通道；
+6. 改 include/link 边界时同步更新 `scripts/check_module_boundaries.py`
+   及其 `--self-test`，不要只加 allowlist 绕过。
+
+架构门禁已注册进 CTest：`template_module_boundaries` 与
+`template_architecture_self_test`；`ctest` 必须全过。
+
 ## 不允许做的事
 
 1. **不要**加全局 `-mavx2` / `-march=native`（CMake 拦截显式 flag；发行版默认可能仍是 x86-64-v3，发布构建请用目标基线工具链）；
@@ -107,6 +134,8 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] 标量 + ISA 两个实现，结果一致（count=0/奇数/批量边界/非对齐/NaN/Inf）
 - [ ] 非法输入返回 `false`，不崩（空 span、超大 count）
 - [ ] `ctest -L smoke` 通过（含 `gtest_smoke`；gtest/gmock 仅测试，不进扩展）
+- [ ] `ctest` 通过（含 `template_module_boundaries` 与
+      `template_architecture_self_test` 两项架构门禁）
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build --target verify` 通过（L1–L4）
@@ -134,6 +163,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - 改了选择规则但没改 Z3 模型 → 证明与代码脱节；
 - 32 位下用 `size_t` 以外的宽度算 `count * 3` → 溢出；
 - 引入非 header-only 轮子 → 新增 `.so`/GLIBC 符号。
+- 内核 target 直接 include spdlog / SDK 头 → 边界脚本与 CI 直接拒绝。
 
 ## Native 字符串参数（2026-12-01）
 

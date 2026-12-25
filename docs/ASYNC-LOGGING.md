@@ -3,7 +3,7 @@
 日志不是热路径，但**同步日志会把磁盘 I/O 带进游戏线程**。一次慢盘写入、一次日志轮转，
 就可能表现为所有人同 tick 卡一下。
 
-模板提供 `template_ext::AsyncLog`：
+模板提供 `template_ext::AsyncLog`（`EventSink` 端口的一个具体适配器）：
 
 - 调用线程只做级别判断 + 把消息放进有界队列；
 - 文件打开、格式化、写入、flush 由**单独的 worker 线程**完成；
@@ -16,7 +16,7 @@
 
 ```text
 include/template_ext/async_log.h
-src/base/async_log.cpp
+src/platform/async_log.cpp
 tests/test_async_log.cpp
 ```
 
@@ -48,9 +48,12 @@ bool SDK_OnLoad(char *error, size_t maxlen, bool late) override
     cfg.queue_size = 8192;
     cfg.level = template_ext::LogLevel::Info;
     cfg.truncate = false;
-    if (!g_Log.Start(cfg))
+    const template_ext::Result<void> started = g_Log.Start(cfg);
+    if (!started)
     {
+        // started.error().kind 是 InvalidArgument（空路径/已启动）或 Io（打不开）。
         // 日志失败不应阻止扩展加载；退化为 SourceMod 日志或禁用。
+        return true;
     }
     return true;
 }
@@ -70,6 +73,10 @@ g_Log.Warn("queue drop count increased");
 
 `Log()` 接收 `std::string_view`，格式化在调用线程完成；不要在这里做昂贵的
 `fmt::format` 大对象。worker 只负责 sink。
+
+内核/应用代码只持有 `template_ext::EventSink&`，调用
+`Publish(LogEvent{level, message})`；`AsyncLog` 实现该端口，不把 spdlog 暴露给
+业务模块。未启用日志时组合根使用 `template_ext::NullEventSink`。
 
 ## CMake
 

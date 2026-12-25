@@ -189,9 +189,15 @@ auto root = game.parent_path();   // /home/container
 SourcePawn 传的是本地地址，不是物理指针：
 
 ```cpp
+#include "template_ext/extension/native_args.h"  // 仅扩展层：include/extension
+
 char *buffer = template_ext::NativeString(context, params[1]);
 if (!buffer) return 0;
 ```
+
+`native_args.h` 依赖 `sp_vm_api.h`，所以放在 `include/extension/template_ext/extension/`
+下；只有 `template_ext` 的私有 include 路径包含 `include/extension`，host 内核
+与平台 target 看不到它。
 
 直接 `reinterpret_cast<char *>(params[1])` 会在 `snprintf`/`strlen` 里 SIGSEGV。
 `scripts/check_native_abi.sh` 是打包前门禁。

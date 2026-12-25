@@ -146,32 +146,84 @@ function(template_bounds_enforced)
 endfunction()
 
 # ---------------------------------------------------------------- host code
+find_package(Threads REQUIRED)
+
+# Stable cross-module vocabulary: Result/Error, keys and ports. This target
+# stays dependency-free (header-only plus tl::expected) and never links an
+# adapter, the runtime aggregate or the SourceMod extension.
+add_library(template_contracts INTERFACE)
+target_include_directories(template_contracts INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(template_contracts SYSTEM INTERFACE
+    third_party/tl_expected/include)
+target_compile_features(template_contracts INTERFACE cxx_std_20)
+
+# Kernel/domain: ISA primitives and dispatch. It depends only on contracts and
+# must never include spdlog, SourceMod SDK headers or platform adapters.
 add_library(template_base STATIC
     src/dispatch.cpp
     src/base/isa/distance_scalar.cpp
     src/isa/avx2/distance_avx2.cpp)
-target_include_directories(template_base PUBLIC include)
+target_link_libraries(template_base PUBLIC template_contracts)
+set_target_properties(template_base PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
 template_bounds_enforced(
     src/dispatch.cpp
     src/base/isa/distance_scalar.cpp
     src/isa/avx2/distance_avx2.cpp)
 template_warnings(template_base)
 
-# Reusable asynchronous file logger. It is a separate target so an extension
-# that does not log does not pull in std::thread/spdlog/ABI requirements.
-add_library(template_async_log STATIC src/base/async_log.cpp)
-target_include_directories(template_async_log
-    PUBLIC include
-    SYSTEM PRIVATE third_party/spdlog/include)
-target_link_libraries(template_async_log PUBLIC pthread)
-target_compile_options(template_async_log PRIVATE -pthread)
+# Platform adapters: bounded executor and filesystem clock. Business modules
+# depend on the ports (executor.h/clock.h), not on these targets.
+add_library(template_platform STATIC src/platform/worker_pool.cpp)
+target_link_libraries(template_platform PUBLIC
+    template_contracts Threads::Threads)
+set_target_properties(template_platform PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+template_bounds_enforced(src/platform/worker_pool.cpp)
+template_warnings(template_platform)
+
+# Reusable asynchronous file logger, one EventSink adapter. It is a separate
+# target so an extension that does not log does not pull in
+# std::thread/spdlog/ABI requirements.
+add_library(template_async_log STATIC src/platform/async_log.cpp)
+target_include_directories(template_async_log SYSTEM PRIVATE
+    third_party/spdlog/include)
+target_link_libraries(template_async_log PUBLIC
+    template_contracts Threads::Threads)
+set_target_properties(template_async_log PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+template_bounds_enforced(src/platform/async_log.cpp)
 template_warnings(template_async_log)
+
+# Test/extension aggregate: kernel modules plus the selected adapters. Domain
+# targets never link this aggregate; only tests and the composition root do.
+add_library(template_runtime INTERFACE)
+target_link_libraries(template_runtime INTERFACE
+    template_base
+    template_platform)
+
 if(TEMPLATE_DISABLE_AVX2)
     target_compile_definitions(template_base PRIVATE TEMPLATE_DISABLE_AVX2=1)
 endif()
 
 if(TEMPLATE_BUILD_TESTS)
     enable_testing()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+    # Architecture tests are source-tree gates: target graph, include
+    # direction and composition-root-only calls. The self-test proves a
+    # broken rule cannot silently pass. CI runs ctest, so both are blocking.
+    add_test(NAME template_module_boundaries
+        COMMAND Python3::Interpreter
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_module_boundaries.py)
+    add_test(NAME template_architecture_self_test
+        COMMAND Python3::Interpreter
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_module_boundaries.py
+                --self-test)
 
     # Test-only dependency: GoogleTest/gMock are vendored so offline and
     # `--network none` builds work, and they are never linked into the
@@ -229,6 +281,18 @@ if(TEMPLATE_BUILD_TESTS)
     template_bounds_enforced(tests/test_async_log.cpp)
     template_warnings(async_log_tests)
     add_test(NAME async_log COMMAND async_log_tests)
+
+    add_executable(contract_tests tests/test_contracts.cpp)
+    target_link_libraries(contract_tests PRIVATE template_contracts)
+    template_bounds_enforced(tests/test_contracts.cpp)
+    template_warnings(contract_tests)
+    add_test(NAME contracts COMMAND contract_tests)
+
+    add_executable(worker_pool_tests tests/test_worker_pool.cpp)
+    target_link_libraries(worker_pool_tests PRIVATE template_platform)
+    template_bounds_enforced(tests/test_worker_pool.cpp)
+    template_warnings(worker_pool_tests)
+    add_test(NAME worker_pool COMMAND worker_pool_tests)
 
     add_executable(build_info_tests tests/test_build_info.cpp)
     target_include_directories(build_info_tests PRIVATE include)
@@ -344,29 +408,29 @@ if(TEMPLATE_BUILD_EXTENSION)
         endif()
 
         add_library(template_ext SHARED
-            src/extension.cpp
-            src/dispatch.cpp
-            src/base/isa/distance_scalar.cpp
-            src/isa/avx2/distance_avx2.cpp
+            src/extension/extension.cpp
+            src/extension/composition_root.cpp
             "${SM_SDK_DIR}/public/smsdk_ext.cpp")
+        # The extension is an adapter over the runtime aggregate. It gets the
+        # kernel and platform implementations once, as static libraries with
+        # hidden visibility, instead of recompiling the core translation units.
+        target_link_libraries(template_ext PRIVATE template_runtime)
         # SDK glue is third-party code: keep -Werror for our sources only.
         set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
             PROPERTIES COMPILE_OPTIONS "-Wno-error")
         # SourcePawn hands the native a `const cell_t *params` whose length is
         # not in the type; that glue stays outside the bounds-warning set, like
-        # SDK headers. The primitive sources themselves stay enforced.
-        template_bounds_enforced(
-            src/dispatch.cpp
-            src/base/isa/distance_scalar.cpp
-            src/isa/avx2/distance_avx2.cpp)
+        # SDK headers. The composition root is plain C++ and stays enforced.
+        template_bounds_enforced(src/extension/composition_root.cpp)
         if(TEMPLATE_EXT_ASYNC_LOG)
-            target_sources(template_ext PRIVATE src/base/async_log.cpp)
+            target_link_libraries(template_ext PRIVATE template_async_log)
         endif()
         # The extension is C++20 like the downstream projects, and gets the
         # same warning profile as host code (SDK headers stay -isystem).
         target_compile_features(template_ext PRIVATE cxx_std_20)
         template_warnings(template_ext)
-        target_include_directories(template_ext PRIVATE include src)
+        target_include_directories(template_ext PRIVATE
+            include include/extension src src/extension)
         # SDK / third-party headers are not ours to fix: keep them out of the
         # project's warning profile (template rule: SDK code is -isystem).
         target_include_directories(template_ext SYSTEM PRIVATE
@@ -383,10 +447,6 @@ if(TEMPLATE_BUILD_EXTENSION)
             target_include_directories(template_ext SYSTEM PRIVATE
                 "${MMSOURCE_DIR}/core"
                 "${MMSOURCE_DIR}/core/sourcehook")
-        endif()
-        if(TEMPLATE_EXT_ASYNC_LOG)
-            target_include_directories(template_ext SYSTEM PRIVATE
-                third_party/spdlog/include)
         endif()
         target_compile_options(template_ext PRIVATE
             ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -pthread)
@@ -474,5 +534,3 @@ if(TEMPLATE_BUILD_EXTENSION)
                        "(set SM_SDK_DIR/HL2SDK_DIR/MMSOURCE_DIR)")
     endif()
 endif()
-
-
