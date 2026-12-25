@@ -1,5 +1,7 @@
 #pragma once
 
+#include "template_ext/lifetime.hpp"
+
 #include <atomic>
 #include <functional>
 
@@ -12,12 +14,13 @@ namespace template_ext
 class CancellationToken
 {
 public:
-    void RequestCancel() noexcept
+    void RequestCancel() noexcept STRICT_NONBLOCKING STRICT_NONALLOCATING
     {
         cancelled_.store(true, std::memory_order_relaxed);
     }
 
-    [[nodiscard]] bool IsCancelled() const noexcept
+    [[nodiscard]] bool IsCancelled() const noexcept STRICT_NONBLOCKING
+        STRICT_NONALLOCATING
     {
         return cancelled_.load(std::memory_order_relaxed);
     }
@@ -37,9 +40,13 @@ public:
 
     virtual ~TaskExecutor() = default;
 
-    [[nodiscard]] virtual bool Submit(Task task) = 0;
-    virtual void RequestStop() = 0;
-    virtual void Join() = 0;
+    // Task may outlive this call on a worker; callers must not pass references
+    // to temporaries. The lifetime attribute makes that escape visible to
+    // Clang's lifetime analysis.
+    [[nodiscard]] virtual bool Submit(
+        Task task STRICT_LIFETIME_CAPTURE_BY_THIS) = 0;
+    virtual void RequestStop() noexcept = 0;
+    virtual void Join() noexcept = 0;
 };
 
 } // namespace template_ext

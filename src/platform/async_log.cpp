@@ -1,5 +1,7 @@
 #include "template_ext/async_log.h"
 
+#include "template_ext/ignore_exception.h"
+
 #include <exception>
 #include <memory>
 #include <string>
@@ -117,6 +119,7 @@ void AsyncLog::Log(LogLevel level, std::string_view message) noexcept
     catch (...)
     {
         // Logging must never unwind through an engine callback.
+        IgnoreCaughtException();
     }
 }
 

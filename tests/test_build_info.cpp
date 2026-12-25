@@ -1,4 +1,4 @@
-#include "template_ext/build_info.h"
+#include "build_info.h" // private src/binding/ helper, test-only direct access
 
 #include <cstdio>
 #include <string_view>

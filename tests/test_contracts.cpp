@@ -1,4 +1,5 @@
 #include "template_ext/clock.h"
+#include "template_ext/engine_binding.h"
 #include "template_ext/event_sink.h"
 #include "template_ext/executor.h"
 #include "template_ext/result.h"
@@ -54,6 +55,35 @@ public:
     std::string message;
     int count = 0;
 };
+
+class FakeEngineBinding final : public template_ext::EngineBinding
+{
+public:
+    [[nodiscard]] template_ext::EngineBindingStatus Status() const override
+    {
+        return {true, "fake binding"};
+    }
+
+    template_ext::EngineEventCapabilities WatchEvents(
+        template_ext::EngineEventCallback callback) override
+    {
+        callback_ = std::move(callback);
+        return {true};
+    }
+
+    void UnwatchEvents() noexcept override { callback_ = nullptr; }
+
+    bool Fire(template_ext::EngineEvent event) const
+    {
+        if (!callback_)
+            return false;
+        callback_(event);
+        return true;
+    }
+
+private:
+    template_ext::EngineEventCallback callback_;
+};
 } // namespace
 
 int main()
@@ -105,6 +135,23 @@ int main()
     Check(!token.IsCancelled(), "token starts active");
     token.RequestCancel();
     Check(token.IsCancelled(), "token observes cancellation");
+
+    FakeEngineBinding engine;
+    Check(engine.Status().verified, "engine binding reports verified status");
+    int engine_events = 0;
+    const auto capabilities = engine.WatchEvents(
+        [&engine_events](EngineEvent event) {
+            if (event == EngineEvent::ClientConnected)
+                ++engine_events;
+        });
+    Check(capabilities.client_events, "engine binding advertises capability");
+    Check(engine.Fire(EngineEvent::ClientConnected), "armed binding fires");
+    Check(engine_events == 1, "engine callback receives event");
+    engine.UnwatchEvents();
+    engine.UnwatchEvents();
+    Check(!engine.Fire(EngineEvent::ClientConnected),
+          "unwatched binding clears the callback");
+    Check(engine_events == 1, "cleared callback does not fire");
 
     if (g_Failures != 0)
     {

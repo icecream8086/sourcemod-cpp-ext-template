@@ -21,6 +21,15 @@
 // #define SMEXT_ENABLE_TIMERSYS
 // #define SMEXT_ENABLE_GAMECONF
 
+// Optional engine-interaction reference binding. When CMake option
+// TEMPLATE_EXT_ENGINE_BINDING=ON, the template's src/binding/ implementation
+// installs a SourceMod client listener through playerhelpers. Only that
+// binding translation unit touches the SDK global; kernel/platform code never
+// sees this macro or the engine headers.
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+#define SMEXT_ENABLE_PLAYERHELPERS
+#endif
+
 // Exposes the extension's main interface (required by SMEXT_LINK).
 // SourceMod resolves this symbol with dlsym(); the extension is built with
 // -fvisibility=hidden, so it must be explicitly exported.

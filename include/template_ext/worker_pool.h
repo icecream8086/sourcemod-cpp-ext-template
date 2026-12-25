@@ -1,6 +1,7 @@
 #pragma once
 
 #include "template_ext/executor.h"
+#include "template_ext/lifetime.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -30,27 +31,39 @@ public:
     using ExceptionHandler = std::function<void(std::string_view)>;
 
     WorkerPool(unsigned threads, std::size_t queue_capacity,
-               ExceptionHandler exception_handler = {});
+               ExceptionHandler exception_handler
+                   STRICT_LIFETIME_CAPTURE_BY_THIS = {});
     ~WorkerPool() override;
 
     WorkerPool(const WorkerPool &) = delete;
     WorkerPool &operator=(const WorkerPool &) = delete;
 
-    [[nodiscard]] bool TrySubmit(Task task);
-    [[nodiscard]] bool Submit(Task task) override
+    [[nodiscard]] bool TrySubmit(
+        Task task STRICT_LIFETIME_CAPTURE_BY_THIS);
+    [[nodiscard]] bool Submit(
+        Task task STRICT_LIFETIME_CAPTURE_BY_THIS) override
     {
         return TrySubmit(std::move(task));
     }
 
-    void RequestStop() override;
-    void Join() override;
+    void RequestStop() noexcept override;
+    void Join() noexcept override;
+
+    // RAII-style explicit teardown: RequestStop() + Join(), idempotent and
+    // noexcept. The destructor calls Shutdown(); SDK_OnUnload may call it
+    // before releasing resources the tasks or exception handler reference.
+    void Shutdown() noexcept;
 
     [[nodiscard]] std::size_t QueueSize() const;
     [[nodiscard]] std::size_t ThreadCount() const noexcept
+        STRICT_NONBLOCKING STRICT_NONALLOCATING
     {
         return workers_.size();
     }
-    [[nodiscard]] CancellationToken &Token() noexcept { return token_; }
+    [[nodiscard]] CancellationToken &Token() noexcept STRICT_LIFETIMEBOUND
+    {
+        return token_;
+    }
 
 private:
     void Run();

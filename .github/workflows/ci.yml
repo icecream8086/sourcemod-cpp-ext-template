@@ -103,3 +103,12 @@ jobs:
               -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
               -DTEMPLATE_GLIBC_MAX=2.36
             cmake --build build-ext64 --target template_ext check_glibc check_abi check_package -j2'
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -c '
+            cmake -S . -B build-ext64-binding -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_ARCH=64 \
+              -DSM_SDK_DIR=/opt/sdk64/sourcemod \
+              -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
+              -DTEMPLATE_GLIBC_MAX=2.36 \
+              -DTEMPLATE_EXT_ENGINE_BINDING=ON
+            cmake --build build-ext64-binding \
+              --target template_ext check_glibc check_abi check_package -j2'

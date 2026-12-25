@@ -25,6 +25,15 @@ public:
                           g_Runtime.features.sse42, g_Runtime.features.avx2,
                           g_Runtime.features.osxsave,
                           g_Runtime.using_avx2 ? "avx2" : "scalar");
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+        const template_ext::EngineBindingStatus binding_status =
+            g_Runtime.engine != nullptr ? g_Runtime.engine->Status()
+                                        : template_ext::EngineBindingStatus{};
+        g_pSM->LogMessage(myself,
+                          "[template] engine binding: verified=%d detail=%s",
+                          binding_status.verified ? 1 : 0,
+                          binding_status.detail.c_str());
+#endif
 
         sharesys->AddNatives(myself, g_Natives);
         return true;

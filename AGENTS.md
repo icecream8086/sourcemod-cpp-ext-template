@@ -80,8 +80,8 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 
 完整说明见 `docs/ARCHITECTURE.md`。目标图：
 `template_contracts`（零依赖端口）→ `template_base`（ISA 内核）；
-`template_platform` / `template_async_log` 是适配器；`template_runtime`
-只做测试/扩展聚合；`template_ext` 通过 `template_runtime` 组合。
+`template_platform` / `template_async_log` / `template_binding` 是适配器；
+`template_runtime` 只做测试/扩展聚合；`template_ext` 通过 `template_runtime` 组合。
 
 1. 内核/应用代码只依赖端口头（`result.h`、`clock.h`、`executor.h`、
    `event_sink.h`、`distance.h`），不 include `system_clock.h`、
@@ -99,6 +99,21 @@ master 头文件会生成 extension API 11，服务器直接拒载。
    裸线程或私有日志通道；
 6. 改 include/link 边界时同步更新 `scripts/check_module_boundaries.py`
    及其 `--self-test`，不要只加 allowlist 绕过。
+7. **RAII/生命周期**：引用、回调要存入 `*this` 的构造/方法标
+   `STRICT_LIFETIME_CAPTURE_BY_THIS`；返回引用/指针且寿命依赖入参/`*this`
+   标 `STRICT_LIFETIMEBOUND`；仅调用期间借用的指针标 `STRICT_NOESCAPE`。
+   宏统一来自 `template_ext/lifetime.hpp`（旧 `strict/lifetime.hpp` 只转发）。
+   多步获取资源用 `template_ext::MakeScopeExit` 做回滚，成功后再 `Release()`；
+   析构/回调清理回调必须 `noexcept`。`WorkerPool`、`AsyncLog`、`EngineBinding`
+   的析构必须自行关闭/注销，卸载路径可重入。
+8. **引擎交互**：唯一端口是 `EngineBinding`（`include/template_ext/engine_binding.h`）。
+   只有 `src/binding/` 可以 include SDK/engine 头或引用 `playerhelpers` /
+   `g_pCVar` / `ICvar` / `ConVar` / `gameconfs` / `FindVar` / timer 等引擎符号；
+   `src/extension` 只保留 `SDK_OnLoad`/native 胶水和组合根构造，不得直接碰引擎全局。
+   `Status().verified == false` 或 capability 为 false 时必须 fail-closed。
+   `src/binding/build_info.h` 是私有低层辅助，业务不得直接 include。
+9. SDK/engine 回调边界捕获异常并调用 `IgnoreCaughtException()`（不是空 catch）；
+   回调不得让异常穿进 SourceMod/引擎/worker 线程。
 
 架构门禁已注册进 CTest：`template_module_boundaries` 与
 `template_architecture_self_test`；`ctest` 必须全过。
@@ -114,8 +129,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native、32 位与 64 位构建都跑；
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
 9. **不要**在游戏线程直接使用同步日志（`spdlog::info`、直接文件 `fopen/fprintf`）；需要文件日志用 `template_ext::AsyncLog`，worker 不调 SM/引擎 API，见 `docs/ASYNC-LOGGING.md`；
-10. **不要**硬编码引擎偏移/指针解引用；引擎数据必须走 gamedata + `template_ext::build_info::BuildIdMatches`，未知 build 返回 `-1`/`nullopt`，见 `docs/ENGINE-SAFETY.md`；
+10. **不要**硬编码引擎偏移/指针解引用；业务只依赖 `EngineBinding` 端口，具体 SDK/engine/签名/回调/校验全部放 `src/binding/`；`src/binding/build_info.h` 的 build-id 校验只在绑定内部使用，未知 build/接口缺失必须保持 fail-closed；见 `docs/ENGINE-SAFETY.md`；
 11. **不要**用 GCC 做门禁或发布构建——模板只支持 Clang 23 strict；GCC 配置时会告警，且没有 lifetime/bounds 检查；
+12. **不要**把引用/回调存进长寿命对象却不加 `STRICT_LIFETIME_CAPTURE_BY_THIS`；不要在析构/`SDK_OnUnload` 里让异常或裸 `join()` 逃逸；不要用空 catch 吞异常（用 `IgnoreCaughtException()`）；
 
 ## 新增原语 / ISA 变体
 
@@ -134,8 +150,8 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] 标量 + ISA 两个实现，结果一致（count=0/奇数/批量边界/非对齐/NaN/Inf）
 - [ ] 非法输入返回 `false`，不崩（空 span、超大 count）
 - [ ] `ctest -L smoke` 通过（含 `gtest_smoke`；gtest/gmock 仅测试，不进扩展）
-- [ ] `ctest` 通过（含 `template_module_boundaries` 与
-      `template_architecture_self_test` 两项架构门禁）
+- [ ] `ctest` 通过（含 `template_module_boundaries`、`template_architecture_self_test`、
+      `scope_exit` 与 `worker_pool`；共 13 项）
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build --target verify` 通过（L1–L4）
@@ -145,8 +161,10 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] 项目源码与 tests 在 `-Wunsafe-buffer-usage` 下编译通过（vendored/SDK 头保持 `-isystem`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
 - [ ] 扩展目标 `check_glibc`、`check_abi`、`check_package` 通过（如构建；32 位 L4D2 与 64 位 CS2 都跑）
+- [ ] 如启用 `TEMPLATE_EXT_ENGINE_BINDING=ON`：`template_binding` 编译/链接通过，`check_abi`/`check_package` 通过，`Status().verified` 与 capability 如实、接口缺失 fail-closed
 - [ ] 字符串 native 使用 `NativeString`，`check_native_abi.sh` 通过
 - [ ] 引擎数据经 gamedata + build id 门禁，`scripts/check_engine_access.sh` 通过
+- [ ] 新增引用/回调/句柄按 RAII 与 `lifetime.hpp` 标注；析构和卸载顺序可重入且不泄漏
 - [ ] `TEMPLATE_ABI_UND_SYMBOL_PATTERN` 已填本项目命名空间，且无项目内部 UND 符号
 - [ ] 扩展不引用全局 `engine`；需要时用 `CreateInterface(INTERFACEVERSION_VENGINESERVER)`
 - [ ] 发布包包含 `<name>.autoload`（否则插件先加载会报 Native not found）
@@ -164,6 +182,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - 32 位下用 `size_t` 以外的宽度算 `count * 3` → 溢出；
 - 引入非 header-only 轮子 → 新增 `.so`/GLIBC 符号。
 - 内核 target 直接 include spdlog / SDK 头 → 边界脚本与 CI 直接拒绝。
+- 在 worker/engine 回调里让异常逃逸 → 触发 `std::terminate` 或穿进引擎；边界 catch 后调用 `IgnoreCaughtException()`。
+- 多步注册中途失败留下半套 listener/hook → 用 `ScopeExit` 回滚，成功后才 `Release()`。
+- 回调里捕获局部变量引用、对象已析构仍被调用 → 构造/订阅处标 `STRICT_LIFETIME_CAPTURE_BY_THIS`，并让订阅对象在析构时注销。
 
 ## Native 字符串参数（2026-12-01）
 

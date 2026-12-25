@@ -63,7 +63,7 @@ native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**�
 2. 发布构建再跑 ABI/GLIBC 门禁；lifetime 门禁不能替代运行时加载验证。
 3. `-Wunsafe-buffer-usage` 只覆盖项目源码；vendored 头（spdlog/fmt、
    nanobench 等）与 SDK 头保持 `-isystem`，不要求也不假装它们干净。
-   个别 loader/ABI 边界（`build_info.h` 的 ELF note 解析）用局部 pragma
+   个别 loader/ABI 边界（`src/binding/build_info.h` 的 ELF note 解析）用局部 pragma
    显式豁免，并在注释里写明原因。
 4. 真实 `sm exts load` / 插件 native 绑定仍然是唯一能证明“能加载”的检查。
 

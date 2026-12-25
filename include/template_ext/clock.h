@@ -1,5 +1,7 @@
 #pragma once
 
+#include "template_ext/lifetime.hpp"
+
 #include <chrono>
 
 namespace template_ext

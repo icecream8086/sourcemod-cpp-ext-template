@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROTECTED_TARGETS = {"template_contracts", "template_base"}
 CONCRETE_ADAPTER_TARGETS = {
     "template_async_log",
+    "template_binding",
     "template_platform",
     "template_ext",
 }
@@ -58,12 +59,12 @@ TECHNOLOGY_INCLUDE_RULES = (
         re.compile(
             r"^(?:smsdk_ext\.h|sp_vm_api\.h|ISmmPlugin\.h|sourcepawn/.*)$"
         ),
-        ("src/extension/", "include/extension/"),
+        ("src/binding/", "src/extension/", "include/extension/"),
     ),
     (
         "elf-loader",
         re.compile(r"^(?:elf\.h|link\.h)$"),
-        ("include/template_ext/build_info.h",),
+        ("src/binding/build_info.h",),
     ),
 )
 
@@ -78,6 +79,7 @@ INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 # kernel code must depend on the port header (executor.h/clock.h/event_sink.h).
 ADAPTER_HEADERS = {
     "template_ext/async_log.h",
+    "template_ext/engine_binding.h",
     "template_ext/system_clock.h",
     "template_ext/worker_pool.h",
 }
@@ -92,6 +94,21 @@ FACTORY_ALLOWED = {
 
 RAW_THREAD = re.compile(r"\bstd::(?:j?thread)\b")
 RAW_THREAD_ALLOWED = ("src/platform/",)
+
+# Engine ABI/state/callback symbols and engine headers are only for the
+# concrete binding translation units in src/binding/. SourceMod's own
+# SDKExtension/SMEXT glue stays in src/extension, but must not touch engine
+# globals or engine-owned headers such as ICvar/playerhelpers/gameevents.
+ENGINE_INCLUDE = re.compile(
+    r"^(?:icvar\.h|IGameConfigs\.h|IPlayerHelpers\.h|ITimerSystem\.h|"
+    r"IMemoryUtils\.h|ISourceMod\.h|IShareSys\.h|IExtensionSys\.h|"
+    r"tier[01]/|engine/|vstdlib/|eiface\.h)$"
+)
+ENGINE_SYMBOL = re.compile(
+    r"\b(?:g_pCVar|ICvar|IConVar|ConVar|playerhelpers|gameconfs|"
+    r"InstallGlobalChangeCallback|RemoveGlobalChangeCallback|FindVar|"
+    r"CreateTimer|KillTimer)\b"
+)
 
 
 def rel(path: Path) -> str:
@@ -194,6 +211,14 @@ def check_target_links(cmake_text: str) -> list[str]:
             violations.append(
                 "CMake: template_async_log exposes spdlog as PUBLIC include"
             )
+
+    # The binding may only depend on the contracts port.
+    if "template_binding" in libraries:
+        allowed_links = {"PUBLIC", "PRIVATE", "INTERFACE", "template_contracts"}
+        for linked in sorted(links.get("template_binding", set()) - allowed_links):
+            violations.append(
+                f"CMake: template_binding may only link template_contracts, got {linked}"
+            )
     return violations
 
 
@@ -240,6 +265,13 @@ def include_violations(relative: str, text: str) -> list[str]:
                 f"{include_target}"
             )
 
+        if include_target in {"binding/build_info.h", "build_info.h"} and not relative.startswith(
+            "src/binding/"
+        ):
+            violations.append(
+                f"{relative}:{number}: private build_info helper outside src/binding"
+            )
+
         if is_kernel_file(relative) and include_target in ADAPTER_HEADERS:
             violations.append(
                 f"{relative}:{number}: kernel code includes adapter header {include_target}"
@@ -250,6 +282,12 @@ def include_violations(relative: str, text: str) -> list[str]:
                 violations.append(
                     f"{relative}:{number}: {label} include outside its adapter ({include_target})"
                 )
+        if ENGINE_INCLUDE.search(include_target) and not relative.startswith(
+            "src/binding/"
+        ):
+            violations.append(
+                f"{relative}:{number}: engine/SDK header outside src/binding ({include_target})"
+            )
     return violations
 
 
@@ -263,16 +301,31 @@ def factory_call_violation(relative: str, line: str) -> str | None:
     return None
 
 
+def engine_symbol_violation(relative: str, line: str) -> str | None:
+    if relative.startswith(("tests/", "third_party/", "src/binding/")):
+        return None
+    if ENGINE_SYMBOL.search(line):
+        return "engine-owned symbol outside src/binding"
+    return None
+
+
+def strip_comments(text: str) -> str:
+    return re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.DOTALL)
+
+
 def check_sources() -> list[str]:
     violations: list[str] = []
     for path in source_files():
         name = rel(path)
         text = path.read_text(encoding="utf-8", errors="replace")
         violations.extend(include_violations(name, text))
-        for number, line in enumerate(text.splitlines(), 1):
+        for number, line in enumerate(strip_comments(text).splitlines(), 1):
             factory = factory_call_violation(name, line)
             if factory:
                 violations.append(f"{name}:{number}: {factory}")
+            engine = engine_symbol_violation(name, line)
+            if engine:
+                violations.append(f"{name}:{number}: {engine}")
             if (
                 name.startswith("src/")
                 and not name.startswith(RAW_THREAD_ALLOWED)
@@ -387,6 +440,30 @@ def self_test() -> list[str]:
     )
     if sdk_ok:
         failures.append("self-test: SDK include in extension adapter falsely rejected")
+
+    engine_leak = include_violations(
+        "src/extension/extension.cpp", "#include <icvar.h>\n"
+    )
+    if not any("engine/SDK header outside src/binding" in item for item in engine_leak):
+        failures.append("self-test: engine header outside binding not detected")
+    engine_ok = include_violations(
+        "src/binding/sourcemod_engine_binding.cpp", "#include <icvar.h>\n"
+    )
+    if engine_ok:
+        failures.append("self-test: binding engine header falsely rejected")
+    if engine_symbol_violation(
+        "src/extension/composition_root.cpp", "g_pCVar->FindVar(\"x\");"
+    ) is None:
+        failures.append("self-test: engine symbol outside binding not detected")
+    if engine_symbol_violation(
+        "src/binding/sourcemod_engine_binding.cpp", "playerhelpers->AddClientListener(h);"
+    ) is not None:
+        failures.append("self-test: binding engine symbol falsely rejected")
+    build_info_leak = include_violations(
+        "src/extension/composition_root.cpp", '#include "binding/build_info.h"\n'
+    )
+    if not any("private build_info helper" in item for item in build_info_leak):
+        failures.append("self-test: build_info access outside binding not detected")
 
     if factory_call_violation(
         "src/base/leak.cpp", "auto f = DetectCpuFeatures();"

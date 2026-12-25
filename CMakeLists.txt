@@ -54,6 +54,8 @@ option(TEMPLATE_BUILD_EXTENSION "Build the SourceMod extension target (needs SM/
 option(TEMPLATE_BUILD_TESTS "Build host-side tests" ON)
 option(TEMPLATE_BUILD_BENCH "Build host-side benchmark" ON)
 option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
+option(TEMPLATE_EXT_ENGINE_BINDING
+    "Compile the reference SourceMod engine binding into the extension" OFF)
 option(TEMPLATE_DISABLE_AVX2 "Compile the AVX2 variant as scalar fallback" OFF)
 option(TEMPLATE_ALLOW_UNSAFE_ISA_FLAGS "Allow -march=native/-mavx* in global flags" OFF)
 option(TEMPLATE_WERROR "Treat host-side warnings as errors" ON)
@@ -127,6 +129,11 @@ endif()
 function(template_warnings target)
     if(TEMPLATE_WERROR)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # Verify STRICT_NONBLOCKING / STRICT_NONALLOCATING annotations on our
+        # code; unsupported compilers see the macros expand to nothing.
+        target_compile_options(${target} PRIVATE -Wfunction-effects)
     endif()
 endfunction()
 
@@ -294,8 +301,14 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(worker_pool_tests)
     add_test(NAME worker_pool COMMAND worker_pool_tests)
 
+    add_executable(scope_exit_tests tests/test_scope_exit.cpp)
+    target_link_libraries(scope_exit_tests PRIVATE template_contracts)
+    template_bounds_enforced(tests/test_scope_exit.cpp)
+    template_warnings(scope_exit_tests)
+    add_test(NAME scope_exit COMMAND scope_exit_tests)
+
     add_executable(build_info_tests tests/test_build_info.cpp)
-    target_include_directories(build_info_tests PRIVATE include)
+    target_include_directories(build_info_tests PRIVATE src/binding)
     target_compile_features(build_info_tests PRIVATE cxx_std_20)
     template_bounds_enforced(tests/test_build_info.cpp)
     template_warnings(build_info_tests)
@@ -407,6 +420,32 @@ if(TEMPLATE_BUILD_EXTENSION)
             endif()
         endif()
 
+        if(TEMPLATE_EXT_ENGINE_BINDING)
+            # Only this target may include engine/SDK headers or touch engine
+            # globals. It links contracts only; domain modules never see it.
+            add_library(template_binding STATIC
+                src/binding/sourcemod_engine_binding.cpp)
+            target_link_libraries(template_binding PUBLIC template_contracts)
+            target_include_directories(template_binding PRIVATE
+                include src src/binding)
+            target_include_directories(template_binding SYSTEM PRIVATE
+                "${SM_SDK_DIR}/public"
+                "${SM_SDK_DIR}/public/amtl"
+                "${SM_SDK_DIR}/public/amtl/amtl"
+                "${SM_SDK_DIR}/public/sourcepawn"
+                "${SM_SDK_DIR}/sourcepawn/include"
+                "${HL2SDK_DIR}/public"
+                "${HL2SDK_DIR}/public/engine"
+                "${HL2SDK_DIR}/public/tier1"
+                "${HL2SDK_DIR}/public/game/server")
+            target_compile_definitions(template_binding PRIVATE
+                TEMPLATE_EXT_ENGINE_BINDING=1)
+            target_compile_options(template_binding PRIVATE
+                ${TEMPLATE_TARGET_FLAGS} -pthread)
+            template_bounds_enforced(src/binding/sourcemod_engine_binding.cpp)
+            template_warnings(template_binding)
+        endif()
+
         add_library(template_ext SHARED
             src/extension/extension.cpp
             src/extension/composition_root.cpp
@@ -415,6 +454,11 @@ if(TEMPLATE_BUILD_EXTENSION)
         # kernel and platform implementations once, as static libraries with
         # hidden visibility, instead of recompiling the core translation units.
         target_link_libraries(template_ext PRIVATE template_runtime)
+        if(TEMPLATE_EXT_ENGINE_BINDING)
+            target_compile_definitions(template_ext PRIVATE
+                TEMPLATE_EXT_ENGINE_BINDING=1)
+            target_link_libraries(template_ext PRIVATE template_binding)
+        endif()
         # SDK glue is third-party code: keep -Werror for our sources only.
         set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
             PROPERTIES COMPILE_OPTIONS "-Wno-error")
@@ -431,6 +475,9 @@ if(TEMPLATE_BUILD_EXTENSION)
         template_warnings(template_ext)
         target_include_directories(template_ext PRIVATE
             include include/extension src src/extension)
+        if(TEMPLATE_EXT_ENGINE_BINDING)
+            target_include_directories(template_ext PRIVATE src/binding)
+        endif()
         # SDK / third-party headers are not ours to fix: keep them out of the
         # project's warning profile (template rule: SDK code is -isystem).
         target_include_directories(template_ext SYSTEM PRIVATE

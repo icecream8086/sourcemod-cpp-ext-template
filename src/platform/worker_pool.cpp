@@ -1,5 +1,8 @@
 #include "template_ext/worker_pool.h"
 
+#include "template_ext/ignore_exception.h"
+#include "template_ext/scope_exit.h"
+
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -16,14 +19,21 @@ WorkerPool::WorkerPool(unsigned threads, std::size_t queue_capacity,
 {
     const unsigned count = threads == 0 ? 1 : threads;
     workers_.reserve(count);
+    // If thread creation throws halfway through, the rollback stops and
+    // joins the already-created workers. Without it their condition-variable
+    // wait would never observe stop_ and vector destruction would hang.
+    ScopeExit rollback([this]() noexcept {
+        RequestStop();
+        Join();
+    });
     for (unsigned i = 0; i < count; ++i)
         workers_.emplace_back([this] { Run(); });
+    rollback.Release();
 }
 
 WorkerPool::~WorkerPool()
 {
-    RequestStop();
-    Join();
+    Shutdown();
 }
 
 bool WorkerPool::TrySubmit(Task task)
@@ -38,23 +48,41 @@ bool WorkerPool::TrySubmit(Task task)
     return true;
 }
 
-void WorkerPool::RequestStop()
+void WorkerPool::RequestStop() noexcept
 {
     {
         std::lock_guard lock(mutex_);
         stop_.store(true, std::memory_order_relaxed);
+        // Queued tasks are not started after stop; release their captures
+        // now rather than keeping them alive until the pool is destroyed.
+        queue_.clear();
     }
     token_.RequestCancel();
     wake_.notify_all();
 }
 
-void WorkerPool::Join()
+void WorkerPool::Join() noexcept
 {
-    for (auto &worker : workers_)
+    try
     {
-        if (worker.joinable())
-            worker.join();
+        for (auto &worker : workers_)
+        {
+            if (worker.joinable())
+                worker.join();
+        }
     }
+    catch (...)
+    {
+        // A join failure (e.g. joining from a worker) is a caller lifetime
+        // bug; never let it escape SDK_OnUnload or the destructor.
+        IgnoreCaughtException();
+    }
+}
+
+void WorkerPool::Shutdown() noexcept
+{
+    RequestStop();
+    Join();
 }
 
 std::size_t WorkerPool::QueueSize() const
@@ -79,6 +107,7 @@ void WorkerPool::ReportException(std::string_view message) noexcept
     {
         // A failing diagnostics hook must not escape a worker or abort the
         // process through std::terminate.
+        IgnoreCaughtException();
     }
 }
 

@@ -29,7 +29,7 @@ ctest --test-dir build-strict --output-on-failure
 | 编译期拉满 | `clang++-strict`：`-std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -Wdangling -Wdangling-gsl -Wreturn-stack-address -Warray-bounds -Warray-bounds-pointer-arithmetic -Wconditional-uninitialized -D_GLIBCXX_ASSERTIONS -fstack-protector-strong -fstrict-flex-arrays=3 -Werror` |
 | lifetime 分析 | Clang 23 `-Wlifetime-safety`（错误级）；strict wrapper 要求 Clang 23，旧编译器直接失败 |
 | 缓冲区边界 | 项目源码与 tests 编译时加 `-Wunsafe-buffer-usage`；vendored/SDK 头保持 `-isystem` 豁免 |
-| lifetime 注解 | `#include <strict/lifetime.hpp>`，返回引用/指针且寿命挂在入参或 `*this` 上 → `STRICT_LIFETIMEBOUND` |
+| lifetime 注解 | `#include "template_ext/lifetime.hpp"`：`STRICT_LIFETIMEBOUND`、`STRICT_LIFETIME_CAPTURE_BY_THIS`、`STRICT_NOESCAPE`、`STRICT_NONBLOCKING`、`STRICT_NONALLOCATING`（旧 `strict/lifetime.hpp` 仅转发） |
 | 线程安全 | 后台线程只入队；回主线程再调 SM/引擎 API；文件日志走 `template_ext::AsyncLog`，worker 只做 sink |
 | 地址不硬编码 | 按名/签名+相对偏移+BuildID 校验；多候选，防误命中 |
 | 32 位天花板 | edict 2048、用户态 2–3GB，不可突破；摸到就进程外方案 |
@@ -42,10 +42,12 @@ ctest --test-dir build-strict --output-on-failure
 ## 3. 注解写法
 
 ```cpp
-#include <strict/lifetime.hpp>
+#include "template_ext/lifetime.hpp"
 
 const AnneNavGraph& GetGraph() STRICT_LIFETIMEBOUND;          // 挂在 *this
 const Area& Lookup(const Graph& g, uint32_t id STRICT_LIFETIMEBOUND);
+struct NavLookup { explicit NavLookup(const NavGraph& graph STRICT_LIFETIME_CAPTURE_BY_THIS); };
+void ReadRaw(const int* values STRICT_NOESCAPE);               // 只在调用期间借用
 std::string Name();                                       // 返回值，不标
 ```
 
@@ -71,7 +73,8 @@ error: implicit conversion changes signedness: 'std::size_t' to 'difference_type
 ## 6. 交付检查
 
 - [ ] strict 构建 + `ctest` 通过
-- [ ] 新接口该标 `STRICT_LIFETIMEBOUND` 的都标了
+- [ ] 新接口该标 `STRICT_LIFETIMEBOUND` / `STRICT_LIFETIME_CAPTURE_BY_THIS` /
+      `STRICT_NOESCAPE` 的都标了；析构/`SDK_OnUnload` 清理可重入且不抛异常
 - [ ] 没有裸地址；签名/偏移有 BuildID 校验
 - [ ] 后台线程没有直接调 SM/引擎
 - [ ] 实体用 EntRef，不跨 round/map 存索引

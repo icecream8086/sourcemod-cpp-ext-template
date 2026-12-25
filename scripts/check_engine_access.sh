@@ -13,8 +13,8 @@ if grep -RInE 'constexpr[^;]*(Vaddr|GlobalOffset|EntityListOffset)[^;]*0x[0-9a-f
     echo "ENGINE-ACCESS FAIL: hardcoded engine address constant" >&2
     status=1
 fi
-if grep -RIn 'dl_iterate_phdr' src include 2>/dev/null | grep -v 'build_info.h' >/dev/null; then
-    echo "ENGINE-ACCESS FAIL: use template_ext::build_info instead of raw dl_iterate_phdr" >&2
+if grep -RIn 'dl_iterate_phdr' src include 2>/dev/null | grep -v 'src/binding/build_info.h' >/dev/null; then
+    echo "ENGINE-ACCESS FAIL: raw dl_iterate_phdr is only allowed in src/binding/build_info.h" >&2
     status=1
 fi
 if [[ $status -eq 0 ]]; then

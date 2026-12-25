@@ -1,7 +1,8 @@
 # 架构：把扩展当内核子系统治理
 
 这份约定吸收自 `sourcemod-bucket-sync` 的 round 2 / round 3 架构重构，
-但只保留模板真正有的内核：ISA 原语、分发、异步日志和 SourceMod 胶水。
+以及 `sourcemod-lobby-guard` 的 RAII/生命周期模型和引擎交互绑定，
+但只保留模板真正有的内核：ISA 原语、分发、异步日志、引擎绑定和 SourceMod 胶水。
 模板不预造没有业务的 Storage / HTTP / FS / Ownership 端口；等下游项目
 出现对应领域时，再按同一套方向在 `include/template_ext/` 和
 `src/platform/` 增加端口与适配器。
@@ -31,6 +32,9 @@
              template_ext                 template_async_log
              extension.cpp                  AsyncLog（spdlog 适配器）
              composition_root.cpp          可选的额外适配器，按需链接
+                    │
+             template_binding（可选，TEMPLATE_EXT_ENGINE_BINDING=ON）
+             src/binding/，唯一允许 SDK/engine 头的模块
 ```
 
 | target | 类型 | 职责 | 允许依赖 |
@@ -40,7 +44,8 @@
 | `template_platform` | `STATIC` | 系统时钟（头文件）与 `WorkerPool` | `template_contracts`、`Threads::Threads` |
 | `template_async_log` | `STATIC` | `AsyncLog`：spdlog 的文件日志适配器 | `template_contracts`、`Threads::Threads`、私有 spdlog |
 | `template_runtime` | `INTERFACE` | 测试/扩展聚合：`template_base` + `template_platform` | 仅聚合上述内核与平台 target |
-| `template_ext` | `SHARED` | SourceMod 生命周期、native 参数翻译、组合根 | `template_runtime`，可选 `template_async_log` |
+| `template_binding` | `STATIC`（可选） | 唯一的引擎交互实现：`SourceModEngineBinding` | `template_contracts` + 私有 SDK include |
+| `template_ext` | `SHARED` | SourceMod 生命周期、native 参数翻译、组合根 | `template_runtime`，可选 `template_async_log` / `template_binding` |
 
 依赖只能从外向内：**内核/平台永远不链接适配器，也不链接 `template_runtime`**。
 `template_runtime` 只是给测试和组合根用的聚合，不是业务模块可以依赖的东西。
@@ -60,6 +65,7 @@ src/base/isa/                        标量参考实现（内核）
 src/isa/avx2/                        ISA 变体（内核原语）
 src/dispatch.cpp                     CPUID/XCR0 + 选择规则（内核）
 src/platform/                        WorkerPool、AsyncLog（适配器）
+src/binding/                         唯一允许 SDK/engine 头的引擎绑定模块
 src/extension/                       extension.cpp + composition_root.*
 ```
 
@@ -72,8 +78,11 @@ Python 只补 CMake 表达不了的规则。`include/extension` 只加到
 `template_async_log` 的 `PRIVATE SYSTEM` include 路径里。
 
 对应到内核的 Kconfig/Makefile：每个子系统有自己的 target 和维护者，
-公共头放 `include/`，实现细节放 `src/` 的私有目录；模板当前唯一私有实现
-头是 `src/extension/composition_root.h`。
+公共头放 `include/`，实现细节放 `src/` 的私有目录：`src/extension/composition_root.h`、
+`src/extension/composition_root.cpp`、`src/binding/sourcemod_engine_binding.h` 与
+`src/binding/build_info.h` 都不在公共 include root 中。SDK/engine 头只在
+`template_binding` 的 PRIVATE SYSTEM include 路径中；`src/extension` 只保留
+SDK 生命周期胶水和 native 翻译所需的 `smsdk_ext.h`。
 
 ### 3. 只暴露稳定端口
 
@@ -85,6 +94,7 @@ Python 只补 CMake 表达不了的规则。`include/extension` 只加到
 | `Clock` | `clock.h` | `clk` | `SystemClock`（`system_clock.h`） |
 | `TaskExecutor` / `CancellationToken` | `executor.h` | workqueue | `WorkerPool`（`worker_pool.h`） |
 | `EventSink` / `LogEvent` | `event_sink.h` | printk/ftrace | `AsyncLog`、`NullEventSink` |
+| `EngineBinding` | `engine_binding.h` | 单一子系统总线/驱动接口 | `SourceModEngineBinding`（可选） |
 | `DistanceBatchFn` | `distance.h` | 稳定内核 API | 标量/AVX2 实现由选择策略注入 |
 
 **没有出现 Storage / HTTP / FS / Ownership 业务，就不放空端口。**
@@ -155,6 +165,11 @@ Python 只补 CMake 表达不了的规则。`include/extension` 只加到
 - 内核代码不得 include 扩展私有头或适配器头，公共内核头不得泄漏具体技术；
 - 只有 `src/dispatch.cpp` 与 `src/extension/composition_root.cpp` 可以调用
   具体工厂（`DetectCpuFeatures` / `DefaultDistanceBatchFn`）。
+- 只有 `src/binding/` 可以 include engine/SDK 头（`icvar.h`、`IGameConfigs.h`、
+  `IPlayerHelpers.h`、`tier0/tier1` 等）或引用引擎全局/回调符号
+  （`g_pCVar`、`ICvar`、`playerhelpers`、`gameconfs`、`FindVar`、`CreateTimer` 等）；
+  `src/extension` 只能在 `extension.cpp` 使用 `smsdk_ext.h` 的 SDKExtension/native
+  胶水，`composition_root.cpp` 只能通过 `EngineBinding` 端口构造绑定。
 
 `--self-test` 用合成的正反例验证每条规则。CTest 把它注册为
 `template_module_boundaries` 与 `template_architecture_self_test`；CI 的每次
@@ -168,6 +183,40 @@ Python 只补 CMake 表达不了的规则。`include/extension` 只加到
 `src/extension/` 里再加一个可选的 `*_view_model` / `*_view`；
 那是交互层的事，不要反向污染 `template_contracts` 和内核。
 
+## RAII 与生命周期模型（来自 lobby-guard）
+
+lobby-guard 的做法是把“谁拥有资源、何时释放、失败时回滚”写进类型和析构函数，
+而不是散落的 `close()` / `remove()` 调用。模板吸收为五条：
+
+1. **生命周期标注在契约上**：`include/template_ext/lifetime.hpp` 提供
+   `STRICT_LIFETIMEBOUND`、`STRICT_LIFETIME_CAPTURE_BY_THIS`、`STRICT_NOESCAPE`、
+   `STRICT_NONBLOCKING`、`STRICT_NONALLOCATING`；`include/strict/lifetime.hpp`
+   只是兼容转发的旧路径。构造函数/方法把引用或回调存入 `*this` 时必须标
+   `STRICT_LIFETIME_CAPTURE_BY_THIS`；返回引用/指针且寿命依赖入参或 `*this`
+   时必须标 `STRICT_LIFETIMEBOUND`；只在调用期间借用的原始指针标 `STRICT_NOESCAPE`。
+2. **回滚用 `ScopeExit`**：`include/template_ext/scope_exit.h` 的
+   `ScopeExit` / `MakeScopeExit` 在离开作用域时执行 cleanup，`Release()` 提交。
+   回调必须是 `noexcept`（析构中抛出会 `std::terminate`），对象不可拷贝/移动。
+   多步安装（注册 listener、装入 hook、创建 timer）先装回滚 guard，全部成功后再
+   `Release()`；任何一步失败自动走逆操作，绝不留下半套注册。
+3. **每个句柄都有唯一所有者**：`WorkerPool` 用 `std::unique_ptr`/值语义拥有
+   线程、队列和回调，析构调用 `Shutdown()`（`RequestStop()` + `Join()`，
+   幂等且 `noexcept`）；线程创建中途抛异常由构造里的 `ScopeExit` 回滚，
+   `RequestStop()` 清空排队任务释放 captures，`Join()` 不再把异常带出析构。
+   `AsyncLog` 析构调用 `Stop()` 并 join worker；`EngineBinding` 析构调用
+   `UnwatchEvents()` 释放 listener 和回调用 `unique_ptr` 的 `ClientHooks`。
+4. **回调/线程边界不抛异常**：SDK/engine 回调、worker 任务和 timer 回调处
+   捕获后调用 `IgnoreCaughtException()` 显式标记（而不是空 catch）；回调
+   返回 false/降级，不把异常送进引擎或 `std::terminate`。
+5. **卸载按依赖反序且可重入**：`SDK_OnUnload` 先清掉 `Runtime`（引擎绑定先
+   `UnwatchEvents`），再释放 `AsyncLog`/`WorkerPool`；`Shutdown`/`Unload` 可重复调用。
+   组合根持有有资源的 `unique_ptr`，业务模块不持有全局裸生命周期。
+
+`EngineBinding` 的接口约定同样采用 RAII：`WatchEvents` 存入的回调带
+`STRICT_LIFETIME_CAPTURE_BY_THIS`，由绑定拥有并在 `UnwatchEvents()` 或析构中清除；
+`Status().verified == false` 或 capability 为 false 时，上层必须保持 fail-closed，
+不得绕过绑定直接碰 SDK/engine 全局。
+
 ## 新增模块的检查清单
 
 1. 契约放 `include/template_ext/`，只依赖标准库/其他契约；更新
@@ -179,6 +228,17 @@ Python 只补 CMake 表达不了的规则。`include/extension` 只加到
 4. 装配只在 `src/extension/composition_root.cpp`（或下游的 composition root）。
 5. 新的 include/链接例外先改脚本规则并补 `--self-test`，再改代码。
 6. 跑 `ctest`（含两项架构测试）、32 位、sanitizer 和 `check_isa`。
+
+## 与 lobby-guard 的关系
+
+- 吸收了 `lifetime.hpp` 的全部标注宏、`ScopeExit` 回滚、`IgnoreCaughtException()`、
+  `WorkerPool` 的 RAII 关闭/构造回滚、`EngineBinding` 端口与 binding-only 的
+  SDK/engine include 边界，以及 `SmTaskExecutor` 的“回调用句柄校验、析构取消”
+  思路（在模板的 worker 池里体现为 `RequestStop()` 清队列 + `Join()` 幂等）。
+- 没有照搬 lobby-guard 的 MatchFlow G4 策略、SafetyHook/Zydis、`SmTaskExecutor`
+  一次性 timer 或 `SourceModLogSink`；那些是它的领域/运行时专属实现。
+- 模板的参考 `SourceModEngineBinding` 只演示通过公开 `playerhelpers` 接口订阅
+  客户端生命周期事件；没有 hook、没有手写偏移、没有绕过 gamedata 验证。
 
 ## 与 bucket-sync 的差异
 

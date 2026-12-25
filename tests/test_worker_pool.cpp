@@ -101,10 +101,12 @@ int main()
               "queued task runs after the blocking one");
         pool.RequestStop();
         Check(pool.Token().IsCancelled(), "stop cancels the shared token");
+        Check(pool.QueueSize() == 0, "stop releases queued tasks");
         Check(!pool.Submit([](CancellationToken &) {}),
               "submit after stop is rejected");
         pool.Join();
         pool.Join(); // second join is a harmless no-op
+        pool.Shutdown(); // idempotent as well
     }
 
     {

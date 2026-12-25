@@ -7,6 +7,8 @@ A reusable template for SourceMod C++ extensions with:
 - **runtime ISA dispatch** (CPUID + XCR0 detection, one-time cached function pointer, scalar fallback),
 - **fool-proof C++ API** (span-based primitives, bool returns, extent/overflow guards, static ABI assertions),
 - **kernel-style module boundaries** (`template_contracts` ports, `template_base` kernel, `src/platform` adapters, composition root in `src/extension`; enforced by CTest architecture checks) — see `docs/ARCHITECTURE.md`,
+- **RAII & lifetime discipline** (`lifetime.hpp` annotations, `ScopeExit` rollback, idempotent noexcept `Shutdown`/destructors, lifetime-captured callbacks) — see `docs/ARCHITECTURE.md`,
+- **one engine port** (`EngineBinding` + `src/binding/` as the only SDK/engine-aware module; optional SourceMod client-event reference binding, fail-closed status/capabilities) — see `docs/ENGINE-SAFETY.md`,
 - **bounded async logging** (`template_ext::AsyncLog`: game thread only enqueues, a worker owns all file I/O; discard-new instead of blocking),
 - **destructive smoke tests** (unsupported ISA paths, edge sizes, forced scalar, disabled-AVX2 build, sanitizers),
 - **Z3 formal checks** for dispatch safety, completeness and algorithm invariants,
@@ -27,6 +29,7 @@ See `docs/ISA.md` for ISA/ABI rules and `AGENTS.md` for the contribution/DoD che
 include/template_ext/     kernel public ports/contracts + adapter public headers
 include/extension/        extension-only SourceMod headers (native_args.h)
 src/extension/            SourceMod adapter + composition root (optional target)
+src/binding/              only SDK/engine-aware module: SourceModEngineBinding + private build_info
 src/platform/             WorkerPool and AsyncLog adapters
 src/base/isa/             scalar reference implementations
 src/isa/avx2/             ISA variants (target attribute, not global -mavx2)
@@ -38,6 +41,7 @@ bench/                    nanobench benchmark
 third_party/              vendored header-only wheels
 containers/dev/           standard development image (Clang 23 + 32-bit + sanitizers)
 docs/ARCHITECTURE.md      kernel-style modules, ports, adapters, composition root
+docs/ENGINE-SAFETY.md     EngineBinding port + binding-only engine interaction + RAII
 docs/ASYNC-LOGGING.md     bounded worker-thread logging rules
 docs/ISA.md               ISA/ABI rules
 docs/ABI.md               extension ABI/load gate
@@ -145,6 +149,37 @@ log.Stop();   // join worker in SDK_OnUnload
 Do **not** call global `spdlog::info()` from game-thread code; that is a
 synchronous sink and defeats the queue.
 
+## RAII, lifetime, and engine binding
+
+`template_ext/lifetime.hpp` provides `STRICT_LIFETIMEBOUND`,
+`STRICT_LIFETIME_CAPTURE_BY_THIS`, `STRICT_NOESCAPE`, `STRICT_NONBLOCKING`, and
+`STRICT_NONALLOCATING` (the old `strict/lifetime.hpp` include forwards here).
+Callbacks and references captured by long-lived objects are annotated; tests
+compile with Clang `-Wfunction-effects`.
+
+For rollback and cleanup:
+
+```cpp
+auto guard = template_ext::MakeScopeExit([&]() noexcept { rollback(); });
+if (!commit()) return;   // rollback() runs at scope exit
+guard.Release();         // committed: cleanup does not run
+```
+
+`WorkerPool` stops and joins in its destructor, clears queued captures on
+`RequestStop()`, rolls back partly-created workers on constructor failure, and
+exposes idempotent noexcept `Shutdown()`. `AsyncLog` still joins its worker in
+`Stop()`/destructor. Callback boundaries use `IgnoreCaughtException()`.
+
+Engine access goes through `template_ext::EngineBinding`
+(`include/template_ext/engine_binding.h`). Only `src/binding/` may include
+engine/SDK headers or touch `playerhelpers`/`g_pCVar`/ICvar-style globals;
+kernel/platform modules never see them. Enable the optional reference binding
+with `-DTEMPLATE_EXT_ENGINE_BINDING=ON` (it installs a SourceMod
+`IClientListener` through the public `playerhelpers` interface and reports
+`verified=false` with a reason when unavailable). It has no inline hooks or
+hand-written offsets; the private `src/binding/build_info.h` build-id helper is
+not part of the business include path. See `docs/ENGINE-SAFETY.md`.
+
 ## Build the extension
 
 ```bash
@@ -166,7 +201,8 @@ cmake -S . -B build64 \
   -DSM_SDK_DIR=/opt/sdk64/sourcemod \
   -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
   -DTEMPLATE_ARCH=64 \
-  -DTEMPLATE_GLIBC_MAX=2.36
+  -DTEMPLATE_GLIBC_MAX=2.36 \
+  -DTEMPLATE_EXT_ENGINE_BINDING=ON   # optional reference binding
 cmake --build build64 --target template_ext check_glibc check_abi check_package -j
 ```
 
