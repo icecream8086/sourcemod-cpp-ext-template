@@ -144,16 +144,22 @@ outputs; the defaults are the template names. `release.yml` accepts
 
 ### Pure `.smx` plugin pipeline (optional, no committed binaries)
 
-`plugins/hello.sp` is a minimal pure SourcePawn example. Build it locally with
-`bash scripts/build-smx.sh plugins/hello.sp dist/plugins/hello.smx`; see
+`plugins/hello/hello.sp` is a minimal pure SourcePawn example declared by
+`plugins/hello/plugin.json`. Build it locally with
+`python3 scripts/smx_tool.py build plugins/hello`; see
 [`docs/SPCOMP-PLUGIN.md`](docs/SPCOMP-PLUGIN.md). The `.smx` bytecode is
 platform-independent, so CI uses one Linux `spcomp64` build:
 
-- `.github/workflows/build-smx.yml` uploads `template-plugin-hello` artifact;
-- `.github/workflows/package-smx.yml` uploads `template-plugin-package` with
-  `addons/sourcemod/plugins/hello.smx`, README/LICENSE and `SHA256SUMS`;
-- `ci.yml` has independent `plugin` / `plugin-package` jobs; `release.yml`
-  publishes the plugin package alongside extension packages;
+- `.github/workflows/build-smx.yml` reads `plugin.json` and uploads the raw
+  `template-plugin-hello` artifact;
+- `.github/workflows/package-smx.yml` builds the zip layout declared by
+  `plugin.json` (`package.smx_destination`, `package.files`, optional
+  `static_root`) plus `SHA256SUMS`; the workflow itself does not hard-code
+  L4D2 or any game directory;
+- `ci.yml` has independent `plugin` / `plugin-package` jobs;
+  `.github/workflows/release-smx.yml` is a separate manual plugin release
+  (input `plugin-dir`, `tag`, `draft`, `prerelease`), while `release.yml` is
+  extension-only;
 - `.gitignore` excludes `*.smx`/`dist/`, and the `workflows` CI job rejects
   tracked `.smx` files.
 

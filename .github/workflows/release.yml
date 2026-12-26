@@ -26,13 +26,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plugin:
-    uses: ./.github/workflows/build-smx.yml
-
-  plugin-package:
-    needs: plugin
-    uses: ./.github/workflows/package-smx.yml
-
   linux-extension:
     uses: ./.github/workflows/build-linux-extension.yml
 
@@ -45,7 +38,7 @@ jobs:
 
   publish:
     name: publish GitHub release
-    needs: [package, plugin-package]
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -67,15 +60,8 @@ jobs:
           name: template-packages
           path: release-assets
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: template-plugin-package
-          path: release-assets/plugin
-
       - name: Verify package checksums
-        run: |
-          (cd release-assets && sha256sum -c SHA256SUMS)
-          (cd release-assets/plugin && sha256sum -c SHA256SUMS)
+        run: cd release-assets && sha256sum -c SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -88,4 +74,3 @@ jobs:
           files: |
             release-assets/template-linux-cs2-64.tar.gz
             release-assets/template-windows-l4d2-32.zip
-            release-assets/plugin/template-plugin-hello.zip

@@ -3,47 +3,51 @@ name: Build pure SMX plugin
 on:
   workflow_call:
     inputs:
-      plugin-source:
+      plugin-dir:
         type: string
         required: false
-        default: plugins/hello.sp
-      output-name:
-        type: string
-        required: false
-        default: hello.smx
-      artifact-name:
-        type: string
-        required: false
-        default: template-plugin-hello
+        default: plugins/hello
     outputs:
       artifact:
-        description: Uploaded SMX artifact name
+        description: Uploaded SMX artifact name from plugin manifest
         value: ${{ jobs.build.outputs.artifact }}
+      package_file:
+        description: Zip filename from plugin manifest
+        value: ${{ jobs.meta.outputs.package_file }}
 
 jobs:
+  meta:
+    name: Read plugin manifest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      smx: ${{ steps.meta.outputs.smx }}
+      artifact: ${{ steps.meta.outputs.artifact }}
+      package_artifact: ${{ steps.meta.outputs.package_artifact }}
+      package_file: ${{ steps.meta.outputs.package_file }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Describe plugin
+        id: meta
+        shell: bash
+        run: |
+          python3 scripts/smx_tool.py describe "${{ inputs.plugin-dir }}" \
+            >> "$GITHUB_OUTPUT"
+
   build:
     name: Pure SMX build (Linux, portable bytecode)
     runs-on: ubuntu-24.04
+    needs: meta
     timeout-minutes: 10
     outputs:
-      artifact: ${{ steps.meta.outputs.artifact }}
+      artifact: ${{ needs.meta.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Record artifact metadata
-        id: meta
+      - name: Build SourcePawn plugin with manifest-pinned spcomp64
         shell: bash
-        run: echo "artifact=${{ inputs.artifact-name }}" >> "$GITHUB_OUTPUT"
-
-      - name: Build SourcePawn plugin with pinned spcomp64
-        shell: bash
-        run: |
-          bash scripts/build-smx.sh \
-            "${{ inputs.plugin-source }}" \
-            "dist/plugins/${{ inputs.output-name }}"
-
+        run: python3 scripts/smx_tool.py build "${{ inputs.plugin-dir }}" --output-dir dist/plugins
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact-name }}
-          path: dist/plugins/${{ inputs.output-name }}
+          name: ${{ needs.meta.outputs.artifact }}
+          path: dist/plugins/${{ needs.meta.outputs.smx }}
           if-no-files-found: error

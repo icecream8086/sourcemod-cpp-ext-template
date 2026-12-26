@@ -32,7 +32,7 @@ ctest --preset linux-release
 cmake --build build/linux-release --target check_all -j
 
 # 纯 SourcePawn .smx 插件（独立于 C++ 扩展 DAG；不要提交 .smx）
-bash scripts/build-smx.sh plugins/hello.sp dist/plugins/hello.smx
+python3 scripts/smx_tool.py build plugins/hello
 for p in linux-32 linux-sanitize linux-sanitize-32 linux-lifetime-full linux-noavx; do
   cmake --preset "$p" && cmake --build --preset "$p" -j && ctest --preset "$p"
 done
