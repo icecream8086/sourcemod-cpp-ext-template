@@ -34,7 +34,11 @@ set(_template_clang_cl_strict_flags
     -Wfunction-effects -Wlifetime-safety
     # clang-cl's -Wall enables the C-style missing-prototypes warning for C++
     # test helpers that intentionally live outside headers.
-    -Wno-missing-prototypes)
+    -Wno-missing-prototypes
+    # clang-cl's MSVC-compatibility warning presets differ from clang++:
+    # -Wpedantic/-Wall pull in C++98 compatibility and struct-padding noise
+    # that are not meaningful under -std:c++20.
+    -Wno-c++98-compat -Wno-c++98-compat-pedantic -Wno-padded)
 if(_template_msvc_frontend)
     include(CheckCXXCompilerFlag)
     foreach(_flag IN LISTS _template_clang_cl_strict_flags)
