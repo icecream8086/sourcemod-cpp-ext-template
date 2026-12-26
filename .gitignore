@@ -1,8 +1,12 @@
 build*/
+dist/
 *.so
+*.dll
+*.smx
 *.o
 *.a
 compile_commands.json
+.sdk/
 .cache/
 __pycache__/
 *.pyc

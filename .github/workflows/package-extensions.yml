@@ -1,0 +1,84 @@
+name: Package extension artifacts
+
+on:
+  workflow_call:
+    inputs:
+      linux-artifact:
+        type: string
+        required: false
+        default: template-extension-linux-cs2-64
+      windows-artifact:
+        type: string
+        required: false
+        default: template-extension-windows-l4d2-32
+      linux-package:
+        type: string
+        required: false
+        default: template-linux-cs2-64.tar.gz
+      windows-package:
+        type: string
+        required: false
+        default: template-windows-l4d2-32.zip
+      package-artifact:
+        type: string
+        required: false
+        default: template-packages
+    outputs:
+      artifact:
+        description: Uploaded package artifact name
+        value: ${{ jobs.package.outputs.artifact }}
+
+jobs:
+  package:
+    name: Assemble Linux and Windows packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record package metadata
+        id: meta
+        shell: bash
+        run: echo "artifact=${{ inputs.package-artifact }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.linux-artifact }}
+          path: artifacts/linux
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.windows-artifact }}
+          path: artifacts/windows
+
+      - name: Create packages and SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf staging dist/packages
+          mkdir -p staging/linux/addons/sourcemod/extensions \
+                   staging/windows/addons/sourcemod/extensions \
+                   dist/packages
+          cp -a artifacts/linux/addons/. staging/linux/addons/
+          cp -a artifacts/windows/addons/. staging/windows/addons/
+          cp README.md LICENSE staging/linux/
+          cp README.md LICENSE staging/windows/
+          for package in linux windows; do
+            test -f "staging/$package/addons/sourcemod/extensions/template.autoload"
+          done
+          tar -czf "dist/packages/${{ inputs.linux-package }}" -C staging/linux .
+          (cd staging/windows && python3 -m zipfile -c \
+            "../../dist/packages/${{ inputs.windows-package }}" .)
+          (cd dist/packages && sha256sum \
+            "./${{ inputs.linux-package }}" \
+            "./${{ inputs.windows-package }}" > SHA256SUMS)
+          cat dist/packages/SHA256SUMS
+          find dist/packages -type f -printf '%s %p\n'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.package-artifact }}
+          path: dist/packages
+          if-no-files-found: error

@@ -1,0 +1,33 @@
+name: Ensure standard Linux dev image
+description: Pull the published content-hash image, or build it locally on a cache miss.
+inputs:
+  image-tag:
+    description: Local image tag used by subsequent steps
+    required: false
+    default: sm-cpp-dev:23
+runs:
+  using: composite
+  steps:
+    - name: Resolve dev image
+      id: image
+      shell: bash
+      run: |
+        hash=$(sha256sum containers/dev/Containerfile scripts/clang-strict.sh \
+               | sha256sum | cut -c1-16)
+        echo "ref=ghcr.io/${GITHUB_REPOSITORY}:${hash}" >> "$GITHUB_OUTPUT"
+
+    - name: Pull dev image
+      id: pull
+      continue-on-error: true
+      shell: bash
+      run: docker pull "${{ steps.image.outputs.ref }}"
+
+    - name: Tag pulled image
+      if: steps.pull.outcome == 'success'
+      shell: bash
+      run: docker tag "${{ steps.image.outputs.ref }}" "${{ inputs.image-tag }}"
+
+    - name: Build standard image
+      if: steps.pull.outcome != 'success'
+      shell: bash
+      run: docker build -f containers/dev/Containerfile -t "${{ inputs.image-tag }}" .

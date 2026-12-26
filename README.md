@@ -116,11 +116,65 @@ cmake --build build/linux-release --target verify
 `check_all` runs `ctest`, the ISA audit, Z3 (`verify`, when `z3` is importable),
 and extension ABI/GLIBC/package checks when the extension target exists.
 
-### Windows host-only (CI-verified)
+### GitHub Actions (bucket-sync-inspired workflow set)
 
-Windows support currently covers **host tests only** (`TEMPLATE_BUILD_EXTENSION=OFF`);
-the `.dll` extension target is not implemented yet. Use a native Windows VM/runner
-(GitHub `windows-2022` in CI, run `51926331255` green), not a Windows container:
+- `.github/workflows/ci.yml`: `actionlint` → Linux host/ABI tests → reusable
+  Linux extension, Windows host-only and Windows L4D2 32-bit builds (Linux
+  first; Windows builds only) → package extension artifacts;
+- `.github/workflows/architecture.yml`: module boundaries, third-party manifest,
+  Z3 formal checks and clang-tidy (`.clang-tidy` derived from bucket-sync);
+- `.github/workflows/build-linux-extension.yml` /
+  `build-windows-extension.yml`: reusable build workflows that upload extension
+  artifacts (`template-extension-linux-cs2-64` and
+  `template-extension-windows-l4d2-32`);
+- `.github/workflows/package-extensions.yml`: downloads both artifacts, creates
+  `template-linux-cs2-64.tar.gz` and `template-windows-l4d2-32.zip` with
+  `SHA256SUMS`, uploads `template-packages`;
+- `.github/workflows/release.yml`: manual `workflow_dispatch` tag release,
+  requires a GitHub-verified commit, verifies package checksums and publishes
+  the two archives with `softprops/action-gh-release`;
+- `.github/actions/ensure-dev-image` and
+  `.github/actions/setup-clang-cl-23`: shared composite actions for the
+  content-hash dev image and pinned LLVM 23.
+
+The reusable build/package workflows accept `preset`, extension/autoload
+filenames, package names and artifact names as inputs, and expose artifact
+outputs; the defaults are the template names. `release.yml` accepts
+`workflow_dispatch` inputs `tag`, `draft` and `prerelease`.
+
+### Pure `.smx` plugin pipeline (optional, no committed binaries)
+
+`plugins/hello.sp` is a minimal pure SourcePawn example. Build it locally with
+`bash scripts/build-smx.sh plugins/hello.sp dist/plugins/hello.smx`; see
+[`docs/SPCOMP-PLUGIN.md`](docs/SPCOMP-PLUGIN.md). The `.smx` bytecode is
+platform-independent, so CI uses one Linux `spcomp64` build:
+
+- `.github/workflows/build-smx.yml` uploads `template-plugin-hello` artifact;
+- `.github/workflows/package-smx.yml` uploads `template-plugin-package` with
+  `addons/sourcemod/plugins/hello.smx`, README/LICENSE and `SHA256SUMS`;
+- `ci.yml` has independent `plugin` / `plugin-package` jobs; `release.yml`
+  publishes the plugin package alongside extension packages;
+- `.gitignore` excludes `*.smx`/`dist/`, and the `workflows` CI job rejects
+  tracked `.smx` files.
+
+The CI is modular: remove plugin jobs/workflows for an extension-only project,
+or remove extension jobs/workflows for a pure-plugin project.
+
+### Windows (functional build in CI)
+
+Windows CI runs the full Linux test matrix first, then uses native
+`windows-2022` runners **only for builds** (no Windows test execution).
+Windows build paths:
+
+- host tests/bench target compile: `TEMPLATE_BUILD_EXTENSION=OFF` (`windows-host-release`);
+- 32-bit L4D2 extension: `windows-l4d2-32` (clang-cl i686, static MSVC CRT `/MT`,
+  pinned SourceMod 1.12 + HL2SDK L4D2 Windows import libs); produces
+  `template.ext.2.l4d2.dll` + `template.autoload`.
+
+The Windows extension build is functional-only so far: no Windows ABI/PE gate,
+no `EngineBinding`, no hook SDK and no 64-bit CS2 Windows yet. Linux remains the
+owner of tests and ABI/security gates. Use a native Windows runner, not a
+Windows container:
 
 1. load the Visual Studio developer environment (`vcvarsall`/`msvc-dev-cmd`);
 2. install LLVM 23 and make `clang-cl` available (`TEMPLATE_CLANG_CL` can point to it);
@@ -129,12 +183,14 @@ the `.dll` extension target is not implemented yet. Use a native Windows VM/runn
 ```powershell
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
-ctest --preset windows-host-release
+
+# functional L4D2 32-bit extension build (set SM_SDK_DIR/HL2SDK_DIR first)
+cmake --preset windows-l4d2-32
+cmake --build --preset windows-l4d2-32 --target template_ext
 ```
 
-The preset uses `cmake/toolchains/clang-cl-strict.cmake`; missing clang-cl 23 or
-required strict warning flags fail configure. `TEMPLATE_BUILD_EXTENSION=ON` on
-Windows is rejected with a clear message.
+The presets use `cmake/toolchains/clang-cl-strict.cmake`; missing clang-cl 23 or
+required strict warning flags fail configure.
 
 ## API fool-proofing
 

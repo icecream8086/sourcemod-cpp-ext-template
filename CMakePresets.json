@@ -140,6 +140,25 @@
         "BUILD_TESTING": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
+    },
+    {
+      "name": "windows-l4d2-32",
+      "displayName": "Windows L4D2 32-bit extension (functional build)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/clang-cl-strict.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "ON",
+        "TEMPLATE_ARCH": "32",
+        "TEMPLATE_EXT_GAME": "l4d2",
+        "TEMPLATE_SM_API_MAX": "8",
+        "TEMPLATE_BUILD_BENCH": "OFF",
+        "BUILD_TESTING": "OFF",
+        "SM_SDK_DIR": "$env{SM_SDK_DIR}",
+        "HL2SDK_DIR": "$env{HL2SDK_DIR}",
+        "MMSOURCE_DIR": "$env{MMSOURCE_DIR}"
+      }
     }
   ],
   "buildPresets": [
@@ -153,7 +172,8 @@
     {"name": "extension-l4d2-32", "configurePreset": "extension-l4d2-32"},
     {"name": "extension-cs2-64", "configurePreset": "extension-cs2-64"},
     {"name": "extension-cs2-64-binding", "configurePreset": "extension-cs2-64-binding"},
-    {"name": "windows-host-release", "configurePreset": "windows-host-release"}
+    {"name": "windows-host-release", "configurePreset": "windows-host-release"},
+    {"name": "windows-l4d2-32", "configurePreset": "windows-l4d2-32"}
   ],
   "testPresets": [
     {"name": "linux-release", "configurePreset": "linux-release", "output": {"outputOnFailure": true}},

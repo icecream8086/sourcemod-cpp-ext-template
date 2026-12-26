@@ -33,5 +33,10 @@
 // Exposes the extension's main interface (required by SMEXT_LINK).
 // SourceMod resolves this symbol with dlsym(); the extension is built with
 // -fvisibility=hidden, so it must be explicitly exported.
+#if defined(_WIN32)
+#define SMEXT_LINK(name) \
+    SDKExtension *g_pExtensionIface = name;
+#else
 #define SMEXT_LINK(name) \
     __attribute__((visibility("default"))) SDKExtension *g_pExtensionIface = name;
+#endif

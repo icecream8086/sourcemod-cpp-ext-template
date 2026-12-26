@@ -1,0 +1,59 @@
+name: architecture
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: architecture-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  module-boundaries:
+    name: module boundaries and formal checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Z3
+        run: python3 -m pip install z3-solver
+      - name: Check module boundaries
+        run: |
+          python3 scripts/check_module_boundaries.py
+          python3 scripts/check_module_boundaries.py --self-test
+          python3 scripts/check_third_party.py
+      - name: Check formal contracts
+        working-directory: verify
+        run: |
+          python3 verify_dispatch.py
+          python3 verify_completeness.py
+          python3 verify_distance.py
+          python3 verify_sort.py
+
+  clang-tidy:
+    name: clang-tidy (project sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ensure-dev-image
+      - name: Configure compile database
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 \
+            cmake --preset linux-release -DTEMPLATE_BUILD_BENCH=OFF
+      - name: Run clang-tidy
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -lc '
+            set -e
+            mapfile -t files < <(python3 -c \
+              "import json; [print(e[\"file\"]) for e in json.load(open(\"build/linux-release/compile_commands.json\")) if \"/work/src/\" in e[\"file\"]]")
+            clang-tidy -p build/linux-release --quiet \
+              --warnings-as-errors="*" \
+              --extra-arg=-Wno-unknown-warning-option \
+              "${files[@]}"'

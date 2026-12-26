@@ -27,7 +27,8 @@ std::uint64_t ReadXcr0()
     std::uint32_t low = 0;
     std::uint32_t high = 0;
     __asm__ volatile("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
-    return (static_cast<std::uint64_t>(high) << 32) | low;
+    return (static_cast<std::uint64_t>(high) << 32u) |
+           static_cast<std::uint64_t>(low);
 }
 #endif
 #endif
@@ -44,21 +45,22 @@ CpuFeatures DetectCpuFeatures()
         return features;
     __cpuidex(regs, 1, 0);
     const unsigned int ecx = static_cast<unsigned int>(regs[2]);
-    features.sse42 = (ecx & (1u << 20)) != 0;
-    const bool osxsave = (ecx & (1u << 27)) != 0;
-    const bool avx = (ecx & (1u << 28)) != 0;
+    features.sse42 = (ecx & (std::uint32_t{1} << 20u)) != 0;
+    const bool osxsave = (ecx & (std::uint32_t{1} << 27u)) != 0;
+    const bool avx = (ecx & (std::uint32_t{1} << 28u)) != 0;
     bool ymm_enabled = false;
     if (osxsave && avx)
     {
         const std::uint64_t xcr0 = ReadXcr0();
-        ymm_enabled = (xcr0 & 0x6) == 0x6;
+        ymm_enabled = (xcr0 & std::uint64_t{0x6}) == std::uint64_t{0x6};
     }
     features.osxsave = ymm_enabled;
     if (regs[0] >= 7)
     {
         int regs7[4] = {0, 0, 0, 0};
         __cpuidex(regs7, 7, 0);
-        features.avx2 = ((static_cast<unsigned int>(regs7[1]) & (1u << 5)) != 0) &&
+        features.avx2 = ((static_cast<unsigned int>(regs7[1]) &
+                          (std::uint32_t{1} << 5u)) != 0) &&
                         ymm_enabled;
     }
 #else
@@ -66,9 +68,9 @@ CpuFeatures DetectCpuFeatures()
     if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx))
         return features;
 
-    features.sse42 = (ecx & (1u << 20)) != 0;
-    const bool osxsave = (ecx & (1u << 27)) != 0;
-    const bool avx = (ecx & (1u << 28)) != 0;
+    features.sse42 = (ecx & (std::uint32_t{1} << 20u)) != 0;
+    const bool osxsave = (ecx & (std::uint32_t{1} << 27u)) != 0;
+    const bool avx = (ecx & (std::uint32_t{1} << 28u)) != 0;
 
     // OSXSAVE alone is not enough: the OS must also enable XMM+YMM state in
     // XCR0, otherwise AVX2 instructions fault with #UD.
@@ -76,14 +78,14 @@ CpuFeatures DetectCpuFeatures()
     if (osxsave && avx)
     {
         const std::uint64_t xcr0 = ReadXcr0();
-        ymm_enabled = (xcr0 & 0x6) == 0x6;
+        ymm_enabled = (xcr0 & std::uint64_t{0x6}) == std::uint64_t{0x6};
     }
     features.osxsave = ymm_enabled;
 
     if (__get_cpuid_max(0, nullptr) >= 7)
     {
         __cpuid_count(7, 0, eax, ebx, ecx, edx);
-        features.avx2 = ((ebx & (1u << 5)) != 0) && ymm_enabled;
+        features.avx2 = ((ebx & (std::uint32_t{1} << 5u)) != 0) && ymm_enabled;
     }
 #endif
 #endif

@@ -312,7 +312,7 @@ if(TEMPLATE_BUILD_EXTENSION)
         endif()
 
         set(TEMPLATE_STDCXX_FLAG "")
-        if(TEMPLATE_STATIC_LIBSTDCXX)
+        if(NOT WIN32 AND TEMPLATE_STATIC_LIBSTDCXX)
             set(_template_stdcxx_arch_flag "")
             if(TEMPLATE_ARCH STREQUAL "32")
                 set(_template_stdcxx_arch_flag "-m32")
@@ -460,41 +460,59 @@ if(TEMPLATE_BUILD_EXTENSION)
                 "${MMSOURCE_DIR}/core"
                 "${MMSOURCE_DIR}/core/sourcehook")
         endif()
-        target_compile_options(template_ext PRIVATE
-            ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -pthread)
-        target_link_options(template_ext PRIVATE
-            ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
-            -pthread -Wl,--strip-debug)
-        set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux")
-        if(TEMPLATE_ARCH STREQUAL "64" AND EXISTS "${HL2SDK_DIR}/lib/linux64")
-            set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux64")
-        endif()
-        target_link_directories(template_ext PRIVATE "${_template_hl2_lib_dir}")
-        if(TEMPLATE_ARCH STREQUAL "64" AND
-           EXISTS "${_template_hl2_lib_dir}/mathlib.a")
-            # CS2/64-bit SDK: tier1 is not shipped as a static library; tier0
-            # and steam_api are shared stubs resolved by the game at runtime.
-            foreach(_hl2_lib mathlib.a libtier0.so libsteam_api.so)
-                if(EXISTS "${_template_hl2_lib_dir}/${_hl2_lib}")
+        if(WIN32)
+            # Functional Windows L4D2 (32-bit, MSVC ABI) profile. The pinned
+            # L4D2 HL2SDK ships import libraries under lib/public/*.lib.
+            target_compile_definitions(template_ext PRIVATE
+                _CRT_SECURE_NO_WARNINGS
+                _CRT_NONSTDC_NO_DEPRECATE
+                _ITERATOR_DEBUG_LEVEL=0
+                NOMINMAX)
+            set(_template_hl2_win_lib_dir "${HL2SDK_DIR}/lib/public")
+            target_link_directories(template_ext PRIVATE "${_template_hl2_win_lib_dir}")
+            foreach(_hl2_lib tier0 tier1 vstdlib mathlib)
+                if(EXISTS "${_template_hl2_win_lib_dir}/${_hl2_lib}.lib")
                     target_link_libraries(template_ext PRIVATE
-                        "${_template_hl2_lib_dir}/${_hl2_lib}")
+                        "${_template_hl2_win_lib_dir}/${_hl2_lib}.lib")
                 endif()
             endforeach()
-            target_link_libraries(template_ext PRIVATE dl m pthread)
-        elseif(EXISTS "${_template_hl2_lib_dir}/tier1_i486.a")
-            target_link_libraries(template_ext PRIVATE
-                "${_template_hl2_lib_dir}/tier1_i486.a" dl m pthread)
         else()
-            target_link_libraries(template_ext PRIVATE tier1 dl m pthread)
-        endif()
-        # Tier0/vstdlib are provided by the game; explicit NEEDED entries keep
-        # ConColorMsg/ConMsg resolvable when the extension loads.
-        foreach(_tier_lib tier0_srv vstdlib_srv)
-            if(EXISTS "${_template_hl2_lib_dir}/lib${_tier_lib}.so")
-                target_link_libraries(template_ext PRIVATE
-                    "${_template_hl2_lib_dir}/lib${_tier_lib}.so")
+            target_compile_options(template_ext PRIVATE
+                ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -pthread)
+            target_link_options(template_ext PRIVATE
+                ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
+                -pthread -Wl,--strip-debug)
+            set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux")
+            if(TEMPLATE_ARCH STREQUAL "64" AND EXISTS "${HL2SDK_DIR}/lib/linux64")
+                set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux64")
             endif()
-        endforeach()
+            target_link_directories(template_ext PRIVATE "${_template_hl2_lib_dir}")
+            if(TEMPLATE_ARCH STREQUAL "64" AND
+               EXISTS "${_template_hl2_lib_dir}/mathlib.a")
+                # CS2/64-bit SDK: tier1 is not shipped as a static library; tier0
+                # and steam_api are shared stubs resolved by the game at runtime.
+                foreach(_hl2_lib mathlib.a libtier0.so libsteam_api.so)
+                    if(EXISTS "${_template_hl2_lib_dir}/${_hl2_lib}")
+                        target_link_libraries(template_ext PRIVATE
+                            "${_template_hl2_lib_dir}/${_hl2_lib}")
+                    endif()
+                endforeach()
+                target_link_libraries(template_ext PRIVATE dl m pthread)
+            elseif(EXISTS "${_template_hl2_lib_dir}/tier1_i486.a")
+                target_link_libraries(template_ext PRIVATE
+                    "${_template_hl2_lib_dir}/tier1_i486.a" dl m pthread)
+            else()
+                target_link_libraries(template_ext PRIVATE tier1 dl m pthread)
+            endif()
+            # Tier0/vstdlib are provided by the game; explicit NEEDED entries keep
+            # ConColorMsg/ConMsg resolvable when the extension loads.
+            foreach(_tier_lib tier0_srv vstdlib_srv)
+                if(EXISTS "${_template_hl2_lib_dir}/lib${_tier_lib}.so")
+                    target_link_libraries(template_ext PRIVATE
+                        "${_template_hl2_lib_dir}/lib${_tier_lib}.so")
+                endif()
+            endforeach()
+        endif()
         if(TEMPLATE_EXT_GAME STREQUAL "")
             if(TEMPLATE_ARCH STREQUAL "64")
                 set(TEMPLATE_EXT_GAME "cs2")
@@ -515,32 +533,34 @@ if(TEMPLATE_BUILD_EXTENSION)
                 COMMENT "Creating ${TEMPLATE_EXT_AUTOLOAD_BASENAME}.autoload")
         endif()
 
-        add_custom_target(check_glibc
-            COMMAND ${CMAKE_COMMAND}
-                -DSO=$<TARGET_FILE:template_ext>
-                -DGLIBC_MAX=${TEMPLATE_GLIBC_MAX}
-                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_glibc.cmake
-            DEPENDS template_ext
-            COMMENT "Checking GLIBC symbol ceiling")
+        if(NOT WIN32)
+            add_custom_target(check_glibc
+                COMMAND ${CMAKE_COMMAND}
+                    -DSO=$<TARGET_FILE:template_ext>
+                    -DGLIBC_MAX=${TEMPLATE_GLIBC_MAX}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_glibc.cmake
+                DEPENDS template_ext
+                COMMENT "Checking GLIBC symbol ceiling")
 
-        if(TEMPLATE_ARCH STREQUAL "32" OR TEMPLATE_ARCH STREQUAL "64")
-            set(_template_abi_arch "${TEMPLATE_ARCH}")
-        else()
-            set(_template_abi_arch "auto")
+            if(TEMPLATE_ARCH STREQUAL "32" OR TEMPLATE_ARCH STREQUAL "64")
+                set(_template_abi_arch "${TEMPLATE_ARCH}")
+            else()
+                set(_template_abi_arch "auto")
+            endif()
+            add_custom_target(check_abi
+                COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_abi.sh
+                    $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
+                DEPENDS template_ext
+                COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
+
+            add_custom_target(check_package
+                COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_engine_access.sh
+                COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_abi.sh
+                COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_artifacts.sh
+                    $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
+                DEPENDS template_ext
+                COMMENT "Checking extension artifact + autoload + ABI")
         endif()
-        add_custom_target(check_abi
-            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_abi.sh
-                $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
-            DEPENDS template_ext
-            COMMENT "Checking extension ABI (ELF class, libstdc++, tier0/vstdlib, GLIBC)")
-
-        add_custom_target(check_package
-            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_engine_access.sh
-            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_abi.sh
-            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_extension_artifacts.sh
-                $<TARGET_FILE:template_ext> ${_template_abi_arch} ${TEMPLATE_GLIBC_MAX} "${TEMPLATE_ABI_UND_SYMBOL_PATTERN}"
-            DEPENDS template_ext
-            COMMENT "Checking extension artifact + autoload + ABI")
     else()
         message(STATUS "SM/HL2/MM SDK not found - extension target skipped "
                        "(set SM_SDK_DIR/HL2SDK_DIR/MMSOURCE_DIR)")
