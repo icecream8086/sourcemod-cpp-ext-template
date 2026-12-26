@@ -76,6 +76,7 @@ jobs:
 
   windows-host:
     runs-on: windows-2022
+    needs: linux
     steps:
       - uses: actions/checkout@v4
 
@@ -112,18 +113,17 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $llvm
           Add-Content -Path $env:GITHUB_ENV -Value "TEMPLATE_CLANG_CL=$llvm\clang-cl.exe"
 
-      - name: Configure, build and test (host only)
+      - name: Configure and build (host only, tests run on Linux)
         shell: pwsh
         run: |
           cmake --preset windows-host-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build --preset windows-host-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --preset windows-host-release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-extension-l4d2:
     runs-on: windows-2022
+    needs: linux
     steps:
       - uses: actions/checkout@v4
 

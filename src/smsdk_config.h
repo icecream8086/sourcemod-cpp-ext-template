@@ -35,7 +35,7 @@
 // -fvisibility=hidden, so it must be explicitly exported.
 #if defined(_WIN32)
 #define SMEXT_LINK(name) \
-    extern "C" __declspec(dllexport) SDKExtension *g_pExtensionIface = name;
+    SDKExtension *g_pExtensionIface = name;
 #else
 #define SMEXT_LINK(name) \
     __attribute__((visibility("default"))) SDKExtension *g_pExtensionIface = name;
