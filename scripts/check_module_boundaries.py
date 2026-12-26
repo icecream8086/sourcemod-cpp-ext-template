@@ -56,6 +56,11 @@ TECHNOLOGY_INCLUDE_RULES = (
         ("src/dispatch.cpp",),
     ),
     (
+        "msvc-intrinsics",
+        re.compile(r"^intrin\.h$"),
+        ("src/dispatch.cpp",),
+    ),
+    (
         "sourcemod-sdk",
         re.compile(
             r"^(?:smsdk_ext\.h|sp_vm_api\.h|ISmmPlugin\.h|sourcepawn/.*)$"
@@ -71,7 +76,7 @@ TECHNOLOGY_INCLUDE_RULES = (
 
 PUBLIC_HEADER_FORBIDDEN = re.compile(
     r"^\s*#\s*include\s*[<\"](?:spdlog/|immintrin\.h|smsdk_ext\.h|"
-    r"sp_vm_api\.h|ISmmPlugin\.h|sourcepawn/|cpuid\.h)"
+    r"sp_vm_api\.h|ISmmPlugin\.h|sourcepawn/|cpuid\.h|intrin\.h)"
 )
 
 INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')

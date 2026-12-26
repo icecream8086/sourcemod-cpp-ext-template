@@ -52,12 +52,11 @@ local tags differ. No network is used during the layer build.
 Inside `localhost/sm-cpp-hook-sdk:23`:
 
 ```bash
-cmake -S . -B build64 -DCMAKE_BUILD_TYPE=Release \
-  -DTEMPLATE_ARCH=64 \
-  -DSM_SDK_DIR=/opt/sdk64/sourcemod -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
-  -DTEMPLATE_EXT_ENGINE_BINDING=ON \
-  -DTEMPLATE_EXT_HOOK_SDK=ON
-cmake --build build64 --target template_ext check_glibc check_abi check_package -j2
+export SM_SDK_DIR=/opt/sdk64/sourcemod
+export HL2SDK_DIR=/opt/sdk64/hl2sdk
+cmake --preset extension-cs2-64-binding -DTEMPLATE_EXT_HOOK_SDK=ON
+cmake --build --preset extension-cs2-64-binding \
+  --target template_ext check_glibc check_abi check_package -j2
 ```
 
 `TEMPLATE_EXT_HOOK_SDK=ON` requires `TEMPLATE_EXT_ENGINE_BINDING=ON`. The

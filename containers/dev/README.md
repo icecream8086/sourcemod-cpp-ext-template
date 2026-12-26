@@ -82,12 +82,11 @@ bash scripts/dev-shell.sh cmake --build build -j4
 Inside the image the normal workflow applies:
 
 ```bash
-cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-cmake --build build --target check_isa
-cmake --build build --target verify
-bash scripts/qemu_matrix.sh build
+cmake --preset linux-release
+cmake --build --preset linux-release -j
+ctest --preset linux-release
+cmake --build build/linux-release --target check_all
+bash scripts/qemu_matrix.sh build/linux-release
 ```
 
 `scripts/check-lifetime.sh` runs the strict profile in this image by default.

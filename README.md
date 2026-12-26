@@ -49,8 +49,13 @@ docs/ISA.md               ISA/ABI rules
 docs/ABI.md               extension ABI/load gate
 docs/ADAPTER.md           SourceMod adapter pitfalls (SDKHooks/timer/EntRef)
 cmake/check_glibc.cmake   GLIBC ceiling check
+cmake/Template*.cmake     options/compiler/platform/hardening/checks modules
+cmake/toolchains/         clang-strict (Linux) and clang-cl-strict (Windows host)
+CMakePresets.json         canonical local/CI build matrix
 scripts/check_extension_abi.sh  ELF/libstdc++/tier0 ABI gate
 scripts/check_module_boundaries.py  architecture gate + self-test
+scripts/check_third_party.py  vendored-dependency manifest gate
+third_party/manifest.json  third-party source/license/usage inventory
 ```
 
 ## Quick start (standard image)
@@ -60,9 +65,9 @@ scripts/check_module_boundaries.py  architecture gate + self-test
 docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
 bash scripts/dev-shell.sh
 # inside the image: /work is this repository
-cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
-cmake --build build -j
-ctest --test-dir build --output-on-failure
+cmake --preset linux-release
+cmake --build --preset linux-release -j
+ctest --preset linux-release
 ```
 
 `scripts/dev-shell.sh`, `scripts/check-lifetime.sh` and the SDK layer default to
@@ -78,21 +83,19 @@ Native host builds work too; **strict mode is the standard build**, so
 `clang++-strict` (Clang 23) is required by default:
 
 ```bash
+# Presets require CMake >= 3.25 and are the canonical entry point.
 # strict is required: configure fails without clang++-strict
-cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-ctest --test-dir build -L smoke --output-on-failure
+cmake --preset linux-release
+cmake --build --preset linux-release -j
+ctest --preset linux-release
+cmake --build build/linux-release --target check_all -j
 
-# force 32-bit (needs gcc-multilib)
-cmake -S . -B build32 -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-cmake --build build32 -j
-ctest --test-dir build32 --output-on-failure
+# Full host matrix (native/32-bit, sanitizer native/32-bit, lifetime-full, no-avx):
+for p in linux-32 linux-sanitize linux-sanitize-32 linux-lifetime-full linux-noavx; do
+  cmake --preset "$p" && cmake --build --preset "$p" -j && ctest --preset "$p"
+done
 
-# sanitizers
-cmake -S . -B build-san -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_SANITIZE=address,undefined
-
-# explicit L4D2 strict profile (same toolchain, pinned)
+# Explicit L4D2 strict profile (same toolchain, pinned)
 cmake -S . -B build-strict \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
   -DTEMPLATE_BUILD_EXTENSION=OFF
@@ -107,8 +110,31 @@ it is not the supported compiler.
 Formal checks (requires `pip install z3-solver`):
 
 ```bash
-cmake --build build --target verify
+cmake --build build/linux-release --target verify
 ```
+
+`check_all` runs `ctest`, the ISA audit, Z3 (`verify`, when `z3` is importable),
+and extension ABI/GLIBC/package checks when the extension target exists.
+
+### Windows host-only (CI-verified)
+
+Windows support currently covers **host tests only** (`TEMPLATE_BUILD_EXTENSION=OFF`);
+the `.dll` extension target is not implemented yet. Use a native Windows VM/runner
+(GitHub `windows-2022` in CI, run `51926331255` green), not a Windows container:
+
+1. load the Visual Studio developer environment (`vcvarsall`/`msvc-dev-cmd`);
+2. install LLVM 23 and make `clang-cl` available (`TEMPLATE_CLANG_CL` can point to it);
+3. run:
+
+```powershell
+cmake --preset windows-host-release
+cmake --build --preset windows-host-release
+ctest --preset windows-host-release
+```
+
+The preset uses `cmake/toolchains/clang-cl-strict.cmake`; missing clang-cl 23 or
+required strict warning flags fail configure. `TEMPLATE_BUILD_EXTENSION=ON` on
+Windows is rejected with a clear message.
 
 ## API fool-proofing
 
@@ -200,27 +226,27 @@ sources, then `-DTEMPLATE_EXT_HOOK_SDK=ON` links it only into
 ## Build the extension
 
 ```bash
-# 32-bit L4D2
-cmake -S . -B build32 \
-  -DSM_SDK_DIR=/path/to/sourcemod \
-  -DHL2SDK_DIR=/path/to/hl2sdk-l4d2 \
-  -DTEMPLATE_ARCH=32 \
-  -DTEMPLATE_GLIBC_MAX=2.31
-cmake --build build32 --target template_ext -j
-cmake --build build32 --target check_glibc
-cmake --build build32 --target check_abi
+# 32-bit L4D2: extension presets read SDK paths from the environment
+export SM_SDK_DIR=/path/to/sourcemod
+export HL2SDK_DIR=/path/to/hl2sdk-l4d2
+cmake --preset extension-l4d2-32
+cmake --build --preset extension-l4d2-32 \
+  --target template_ext check_glibc check_abi check_package -j
 
 # 64-bit (CS2 SDK layout); the base image is SDK-free, so build/enter the SDK layer
 bash scripts/build-sdk-image.sh
 podman run --rm -it -v "$PWD:/work" -w /work localhost/sm-cpp-sdk:cs2-64 bash
 # inside the SDK image:
-cmake -S . -B build64 \
-  -DSM_SDK_DIR=/opt/sdk64/sourcemod \
-  -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
-  -DTEMPLATE_ARCH=64 \
-  -DTEMPLATE_GLIBC_MAX=2.36 \
-  -DTEMPLATE_EXT_ENGINE_BINDING=ON   # optional reference binding
-cmake --build build64 --target template_ext check_glibc check_abi check_package -j
+export SM_SDK_DIR=/opt/sdk64/sourcemod
+export HL2SDK_DIR=/opt/sdk64/hl2sdk
+cmake --preset extension-cs2-64
+cmake --build --preset extension-cs2-64 \
+  --target template_ext check_glibc check_abi check_package -j
+
+# Optional reference EngineBinding variant:
+cmake --preset extension-cs2-64-binding
+cmake --build --preset extension-cs2-64-binding \
+  --target template_ext check_glibc check_abi check_package -j
 ```
 
 `check_abi` is the load gate: static libstdc++, no `CXXABI_*`, explicit
@@ -268,9 +294,12 @@ solver setup. See `verify/README.md`.
 | `radix_heap.h` (iwiwi/radix-heap) | 单调优先队列（Dijkstra） | MIT（见 README） |
 | `robin_hood.h` | 哈希表 | MIT |
 | `nanobench.h` | 基准 | MIT |
-| `ska_sort.hpp` | 通用 radix 排序参考 | 上游未附 LICENSE，使用前确认 |
+| `ska_sort.hpp` | 通用 radix 排序参考 | BSL-1.0（见 LICENSE） |
 
-See `third_party/README.md` for sources and commits.
+See [`third_party/README.md`](third_party/README.md) and
+`third_party/manifest.json` for sources, versions, licenses and usage classes;
+`python scripts/check_third_party.py` (also a CTest) validates the manifest
+against the checked-in directories.
 
 ## License
 

@@ -18,6 +18,10 @@ extension.
 | `tl_expected/` | https://github.com/TartanLlama/expected | CC0 | `Result<T>` 错误传播（C++20 下的 `std::expected` 回移） | **已接入** `template_ext/result.h`（仅头文件，经 `template_contracts` 的 SYSTEM include 暴露） |
 | `googletest/` | https://github.com/google/googletest（Debian 1.12.1 source） | BSD-3-Clause | host-side 测试框架（gtest + gmock） | **仅测试**：`template_gtest_smoke`，不进扩展 |
 
+机器可读的版本/来源/license/用途清单在 [`manifest.json`](manifest.json)；
+`python scripts/check_third_party.py`（CTest `third_party_manifest`）会校验目录
+集合、必需字段和 LICENSE/COPYING 文件。升级依赖时同步更新 manifest。
+
 ## 为什么是这几个
 
 - **radix-heap**：Dijkstra 的单调优先队列，官方称常比 `std::priority_queue` 快约 2×；对应我们测到的 reachability 热点。
