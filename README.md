@@ -137,6 +137,11 @@ and extension ABI/GLIBC/package checks when the extension target exists.
   `.github/actions/setup-clang-cl-23`: shared composite actions for the
   content-hash dev image and pinned LLVM 23.
 
+The reusable build/package workflows accept `preset`, extension/autoload
+filenames, package names and artifact names as inputs, and expose artifact
+outputs; the defaults are the template names. `release.yml` accepts
+`workflow_dispatch` inputs `tag`, `draft` and `prerelease`.
+
 ### Windows (functional build in CI)
 
 Windows CI runs the full Linux test matrix first, then uses native
