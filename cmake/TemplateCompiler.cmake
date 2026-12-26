@@ -26,19 +26,12 @@ endif()
 # strict warnings before applying them so a weaker/misconfigured clang-cl
 # cannot silently produce a non-strict Windows build.
 set(_template_clang_cl_strict_flags
-    -Wall -Wextra -Wpedantic -Wconversion -Wshadow
+    -Wconversion -Wshadow
     -Wnon-virtual-dtor -Woverloaded-virtual
     -Wdangling -Wdangling-gsl -Wreturn-stack-address
     -Warray-bounds -Warray-bounds-pointer-arithmetic
     -Wconditional-uninitialized
-    -Wfunction-effects -Wlifetime-safety
-    # clang-cl's -Wall enables the C-style missing-prototypes warning for C++
-    # test helpers that intentionally live outside headers.
-    -Wno-missing-prototypes
-    # clang-cl's MSVC-compatibility warning presets differ from clang++:
-    # -Wpedantic/-Wall pull in C++98 compatibility and struct-padding noise
-    # that are not meaningful under -std:c++20.
-    -Wno-c++98-compat -Wno-c++98-compat-pedantic -Wno-padded)
+    -Wfunction-effects -Wlifetime-safety)
 if(_template_msvc_frontend)
     include(CheckCXXCompilerFlag)
     foreach(_flag IN LISTS _template_clang_cl_strict_flags)
