@@ -19,6 +19,10 @@ on:
         type: string
         required: false
         default: template-windows-l4d2-32.zip
+      layout-file:
+        type: string
+        required: false
+        default: packaging/extension-layout.json
       package-artifact:
         type: string
         required: false
@@ -57,25 +61,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf staging dist/packages
-          mkdir -p staging/linux/addons/sourcemod/extensions \
-                   staging/windows/addons/sourcemod/extensions \
-                   dist/packages
-          cp -a artifacts/linux/addons/. staging/linux/addons/
-          cp -a artifacts/windows/addons/. staging/windows/addons/
-          cp README.md LICENSE staging/linux/
-          cp README.md LICENSE staging/windows/
-          for package in linux windows; do
-            test -f "staging/$package/addons/sourcemod/extensions/template.autoload"
-          done
-          tar -czf "dist/packages/${{ inputs.linux-package }}" -C staging/linux .
-          (cd staging/windows && python3 -m zipfile -c \
-            "../../dist/packages/${{ inputs.windows-package }}" .)
-          (cd dist/packages && sha256sum \
-            "./${{ inputs.linux-package }}" \
-            "./${{ inputs.windows-package }}" > SHA256SUMS)
+          rm -rf dist/packages
+          python3 scripts/package_extensions.py \
+            --layout "${{ inputs.layout-file }}" \
+            --artifacts-dir artifacts \
+            --output-dir dist/packages \
+            --linux-package "${{ inputs.linux-package }}" \
+            --windows-package "${{ inputs.windows-package }}"
           cat dist/packages/SHA256SUMS
-          find dist/packages -type f -printf '%s %p\n'
+          ls -l dist/packages
 
       - uses: actions/upload-artifact@v4
         with:

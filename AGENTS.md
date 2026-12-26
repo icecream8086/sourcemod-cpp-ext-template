@@ -134,7 +134,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 GitHub Actions：`ci.yml` 用 actionlint 后先跑 Linux 测试，成功后运行可复用的
 Linux/Windows 仅构建 workflow，再由 `package-extensions.yml` 打包并生成
 SHA256SUMS；`architecture.yml` 跑边界/Z3/clang-tidy；`release.yml` 通过手动
-workflow_dispatch 发布已校验 checksum 的 tag 包（要求 verified commit）。
+workflow_dispatch 统一发布扩展包与 SMX 包（要求 verified commit、校验
+checksum）。扩展包目录 root 在 `packaging/extension-layout.json` 配置，插件
+包目录在 `plugins/<name>/plugin.json` 配置；workflow 不硬编码游戏目录。
 
 ## 不允许做的事
 

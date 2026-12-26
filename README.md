@@ -129,10 +129,14 @@ and extension ABI/GLIBC/package checks when the extension target exists.
   `template-extension-windows-l4d2-32`);
 - `.github/workflows/package-extensions.yml`: downloads both artifacts, creates
   `template-linux-cs2-64.tar.gz` and `template-windows-l4d2-32.zip` with
-  `SHA256SUMS`, uploads `template-packages`;
+  community-style `install/<game-root>/addons/...` trees from
+  `packaging/extension-layout.json`, plus `readme.txt`/LICENSE and
+  `SHA256SUMS`; uploads `template-packages`. The workflow has no game
+  directory hard-coded: each package's game root comes from the layout file;
 - `.github/workflows/release.yml`: manual `workflow_dispatch` tag release,
   requires a GitHub-verified commit, verifies package checksums and publishes
-  the two archives with `softprops/action-gh-release`;
+  the extension archives and the SMX plugin package with
+  `softprops/action-gh-release`;
 - `.github/actions/ensure-dev-image` and
   `.github/actions/setup-clang-cl-23`: shared composite actions for the
   content-hash dev image and pinned LLVM 23.
@@ -156,10 +160,12 @@ platform-independent, so CI uses one Linux `spcomp64` build:
   `plugin.json` (`package.smx_destination`, `package.files`, optional
   `static_root`) plus `SHA256SUMS`; the workflow itself does not hard-code
   L4D2 or any game directory;
-- `ci.yml` has independent `plugin` / `plugin-package` jobs;
-  `.github/workflows/release-smx.yml` is a separate manual plugin release
-  (input `plugin-dir`, `tag`, `draft`, `prerelease`), while `release.yml` is
-  extension-only;
+- `ci.yml` has independent `plugin` / `plugin-package` jobs; `release.yml`
+  publishes the plugin package together with extension packages;
+- extension packages use the same community-style tree
+  (`install/<game-root>/...`, `readme.txt`, optional `files`) via
+  `packaging/extension-layout.json`; the plugin package uses `plugin.json`.
+  Both are configurable per package, not hard-coded to L4D2 in workflow code;
 - `.gitignore` excludes `*.smx`/`dist/`, and the `workflows` CI job rejects
   tracked `.smx` files.
 

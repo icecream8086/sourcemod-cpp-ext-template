@@ -134,7 +134,8 @@ plugin.smx ──运行时 native──> template_ext
 
 ## GitHub Actions
 
-纯插件是独立的 Linux 流水线，与 C++ 扩展的 L4D2/CS2 构建解耦：
+纯插件是独立的 Linux 构建流水线，与 C++ 扩展的 L4D2/CS2 构建解耦，但发布统一
+走一个 `release.yml`：
 
 - `.github/workflows/build-smx.yml`：
   - 从 `plugin.json` 读取 `.smx` 名、artifact 名与 package 元数据；
@@ -146,10 +147,16 @@ plugin.smx ──运行时 native──> template_ext
     生成社区式 zip + `SHA256SUMS`；
   - 上传 package artifact（默认 `template-plugin-package`）。
 - `ci.yml`：`plugin` 与 `plugin-package` 是独立 job，不依赖扩展 job；
-- **`.github/workflows/release-smx.yml`**：纯插件有独立发布入口，通过
-  `workflow_dispatch` 输入 `plugin-dir`、`tag`、`draft`、`prerelease`；它只构建该插件
-  并发布该插件 zip，**不捆绑 C++ 扩展包，也不硬编码 L4D2**；
-- `.github/workflows/release.yml` 只发布 C++ 扩展的 Linux/Windows 包；
+- **`.github/workflows/release.yml`**：唯一 release 入口，`workflow_dispatch`
+  输入 `tag`、`draft`、`prerelease`，同时构建/打包并发布：
+  - Linux/Windows 扩展包；
+  - 纯 SMX 插件 zip；
+  - 每个包都有 `SHA256SUMS`，发布前统一校验；
+- 扩展包也是社区式目录（`install/<game-root>/addons/sourcemod/extensions/...`、
+  `readme.txt`、LICENSE），其 `game_root` 由
+  `packaging/extension-layout.json` 的 `linux`/`windows` 段配置；workflow
+  只读取配置，不硬编码 L4D2/CS2；
+- 插件包的 `install/...` 路径与 files 来自 `plugins/<name>/plugin.json`；
 - 发布前同样要求 GitHub-verified commit，并校验 `SHA256SUMS`。
 
 不需要 Windows SMX 编译 job；同一个 `.smx` 已验证可由 Linux `spcomp64` 生成。
@@ -169,12 +176,13 @@ plugin.smx ──运行时 native──> template_ext
 
 仓库采用“一个能力一个可复用 workflow/job”的结构：
 
-- 只要纯插件：保留 `build-smx.yml`、`package-smx.yml`、`release-smx.yml`、
-  `plugin`、`plugin-package`；删除扩展 job/workflow 即可；
+- 只要纯插件：保留 `build-smx.yml`、`package-smx.yml`、`plugin`、
+  `plugin-package`；删除扩展 job/workflow 即可（release.yml 中删除扩展
+  job/下载/文件列表）；
 - 只要 C++ 扩展：保留 `build-linux-extension.yml`、
   `build-windows-extension.yml`、`package-extensions.yml`、`release.yml`；删除
   plugin/SMX 相关 job/workflow；
-- 两者都要：CI 中两类 job 并列，发布时分别走 `release.yml` 与 `release-smx.yml`。
+- 两者都要：CI 中两类 job 并列，发布时由 `release.yml` 统一汇总两类 package。
 
 共享逻辑在 `.github/actions/ensure-dev-image` 和
 `.github/actions/setup-clang-cl-23`；扩展构建参数位于对应 reusable workflow 的
