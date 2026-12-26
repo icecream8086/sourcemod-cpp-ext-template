@@ -70,17 +70,20 @@ if(NOT TEMPLATE_ARCH MATCHES "^(native|32|64)$")
     message(FATAL_ERROR
         "TEMPLATE_ARCH must be native, 32 or 64 (got '${TEMPLATE_ARCH}')")
 endif()
-if(WIN32 AND NOT TEMPLATE_ARCH STREQUAL "native")
+if(WIN32 AND TEMPLATE_BUILD_EXTENSION AND NOT TEMPLATE_ARCH STREQUAL "32")
     message(FATAL_ERROR
-        "Windows host-only support currently requires TEMPLATE_ARCH=native; "
-        "32/64-bit Windows cross-targets are not implemented yet.")
+        "The Windows extension target currently supports the 32-bit L4D2 layout "
+        "only (TEMPLATE_ARCH=32). Use the windows-l4d2-32 preset or build host "
+        "tests with TEMPLATE_BUILD_EXTENSION=OFF.")
 endif()
-if(WIN32 AND TEMPLATE_BUILD_EXTENSION)
+if(WIN32 AND NOT TEMPLATE_BUILD_EXTENSION AND NOT TEMPLATE_ARCH STREQUAL "native")
     message(FATAL_ERROR
-        "Windows currently supports host-only builds. Use "
-        "-DTEMPLATE_BUILD_EXTENSION=OFF or the windows-host-release preset. "
-        "Windows extension (.dll) packaging is not implemented yet; see "
-        "docs/TOOLCHAIN-MATRIX.md.")
+        "Windows host-only builds currently require TEMPLATE_ARCH=native.")
+endif()
+if(WIN32 AND TEMPLATE_EXT_ENGINE_BINDING)
+    message(FATAL_ERROR
+        "TEMPLATE_EXT_ENGINE_BINDING is not yet supported by the Windows "
+        "extension target; disable it for the first Windows functional build.")
 endif()
 if(TEMPLATE_EXT_HOOK_SDK AND NOT TEMPLATE_EXT_ENGINE_BINDING)
     message(FATAL_ERROR

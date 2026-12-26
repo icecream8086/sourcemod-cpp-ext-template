@@ -21,6 +21,13 @@ if(_template_msvc_frontend AND TEMPLATE_LIFETIME_FULL)
         "TEMPLATE_LIFETIME_FULL is currently supported only with the Linux "
         "clang++ strict wrapper; disable it in the Windows host preset.")
 endif()
+if(_template_msvc_frontend)
+    # SourceMod extensions on Windows use the static MSVC CRT (/MT); this also
+    # applies to host tests and static kernel libraries so the final DLL has
+    # no VCRUNTIME/MSVCP DLL dependency.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded" CACHE STRING
+        "MSVC runtime library" FORCE)
+endif()
 
 # clang-cl accepts the Clang warning options directly. Probe the required
 # strict warnings before applying them so a weaker/misconfigured clang-cl

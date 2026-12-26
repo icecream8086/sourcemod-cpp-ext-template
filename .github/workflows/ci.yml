@@ -121,3 +121,90 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --preset windows-host-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows-extension-l4d2:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned SourceMod SDK (L4D2 / SM 1.12)
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/sourcemod
+          ref: f1a653c8551bf9d25c604024959cae2bcc05658a
+          path: .sdk/sourcemod
+
+      - name: Checkout pinned SourcePawn headers
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/sourcepawn
+          ref: 11b22edb634b9764d19fd28699e03289cfd18520
+          path: .sdk/sourcepawn
+
+      - name: Checkout pinned AMTL headers
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/amtl
+          ref: 2d3b1a3378a3728637f26660c9ffc2df3189cf62
+          path: .sdk/amtl
+
+      - name: Checkout pinned HL2SDK L4D2 (Windows import libs)
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: ee978cde412bb8720453f1f89e5748ec1449a4b3
+          path: .sdk/hl2sdk
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Install pinned LLVM 23 clang-cl
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $version = '23.1.7'
+          $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi
+          $process = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "LLVM install failed with exit code $($process.ExitCode)"
+          }
+          $llvm = 'C:\Program Files\LLVM\bin'
+          $versionOutput = (& "$llvm\clang-cl.exe" --version | Select-Object -First 1)
+          Write-Host $versionOutput
+          if ($versionOutput -notmatch '23\.') {
+            throw "Expected LLVM 23 clang-cl, got: $versionOutput"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $llvm
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMPLATE_CLANG_CL=$llvm\clang-cl.exe"
+
+      - name: Assemble SDK layout and verify Windows import libs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .sdk/sourcemod/sourcepawn, .sdk/sourcemod/public/amtl | Out-Null
+          Copy-Item -Recurse -Force .sdk/sourcepawn/* .sdk/sourcemod/sourcepawn/
+          Copy-Item -Recurse -Force .sdk/amtl/* .sdk/sourcemod/public/amtl/
+          foreach ($lib in @('tier0.lib', 'tier1.lib', 'vstdlib.lib', 'mathlib.lib')) {
+            if (-not (Test-Path ".sdk/hl2sdk/lib/public/$lib")) {
+              throw "missing HL2SDK Windows import library: $lib"
+            }
+          }
+
+      - name: Configure and build Windows L4D2 32-bit extension
+        shell: pwsh
+        env:
+          SM_SDK_DIR: ${{ github.workspace }}\.sdk\sourcemod
+          HL2SDK_DIR: ${{ github.workspace }}\.sdk\hl2sdk
+        run: |
+          cmake --preset windows-l4d2-32
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset windows-l4d2-32 --target template_ext -j 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dll = Get-ChildItem build/windows-l4d2-32 -Filter 'template.ext.2.l4d2.dll' -Recurse | Select-Object -First 1
+          if (-not $dll) { throw 'Windows extension DLL was not produced' }
+          $autoload = Join-Path $dll.DirectoryName 'template.autoload'
+          if (-not (Test-Path $autoload)) { throw 'template.autoload was not produced' }
+          Get-Item $dll.FullName, $autoload | Select-Object FullName, Length
