@@ -56,9 +56,15 @@ option(TEMPLATE_BUILD_BENCH "Build host-side benchmark" ON)
 option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
 option(TEMPLATE_EXT_ENGINE_BINDING
     "Compile the reference SourceMod engine binding into the extension" OFF)
+option(TEMPLATE_EXT_HOOK_SDK
+    "Link the prebuilt SafetyHook/Zydis hook SDK into template_binding" OFF)
+set(TEMPLATE_HOOK_SDK_DIR "/opt/sm-cpp-hook-sdk" CACHE PATH
+    "Prebuilt SafetyHook/Zydis SDK (headers + lib/linux32 + lib/linux64)")
 option(TEMPLATE_DISABLE_AVX2 "Compile the AVX2 variant as scalar fallback" OFF)
 option(TEMPLATE_ALLOW_UNSAFE_ISA_FLAGS "Allow -march=native/-mavx* in global flags" OFF)
 option(TEMPLATE_WERROR "Treat host-side warnings as errors" ON)
+option(TEMPLATE_LIFETIME_FULL
+    "Enable Clang 23 lifetime inference + TU analysis (experimental, slower)" OFF)
 set(TEMPLATE_SANITIZE "" CACHE STRING "Host-side sanitizers, e.g. address,undefined")
 set(TEMPLATE_ARCH "native" CACHE STRING "Target arch: native | 32 | 64")
 set(TEMPLATE_GLIBC_MAX "2.31" CACHE STRING "Maximum allowed GLIBC symbol version")
@@ -79,6 +85,12 @@ set(TEMPLATE_SM_API_MAX "0" CACHE STRING
 set(SM_SDK_DIR "" CACHE PATH "SourceMod source tree (contains public/ and sourcepawn/)")
 set(HL2SDK_DIR "" CACHE PATH "hl2sdk-l4d2 source tree")
 set(MMSOURCE_DIR "" CACHE PATH "metamod-source source tree")
+
+if(TEMPLATE_EXT_HOOK_SDK AND NOT TEMPLATE_EXT_ENGINE_BINDING)
+    message(FATAL_ERROR
+        "TEMPLATE_EXT_HOOK_SDK=ON requires TEMPLATE_EXT_ENGINE_BINDING=ON "
+        "(the hook SDK is linked into template_binding).")
+endif()
 
 # --------------------------------------------------------------- arch/ABI
 set(TEMPLATE_TARGET_FLAGS "")
@@ -122,8 +134,16 @@ if(NOT "${TEMPLATE_SANITIZE}" STREQUAL "")
         set(TEMPLATE_STATIC_LIBSTDCXX OFF CACHE BOOL
             "Link libstdc++ statically (recommended for game extensions)" FORCE)
     endif()
-    add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer)
+    add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer
+        -fno-sanitize-recover=all)
     add_link_options(-fsanitize=${TEMPLATE_SANITIZE})
+endif()
+
+# Fortified libc calls are only meaningful in optimized, non-sanitized builds.
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
+   AND "${TEMPLATE_SANITIZE}" STREQUAL ""
+   AND CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    add_compile_definitions(_FORTIFY_SOURCE=3)
 endif()
 
 function(template_warnings target)
@@ -134,6 +154,12 @@ function(template_warnings target)
         # Verify STRICT_NONBLOCKING / STRICT_NONALLOCATING annotations on our
         # code; unsupported compilers see the macros expand to nothing.
         target_compile_options(${target} PRIVATE -Wfunction-effects)
+        if(TEMPLATE_LIFETIME_FULL)
+            # Opt-in Clang 23 extras: infer annotations across calls and run
+            # the TU-end analysis. Stable profile keeps only -Wlifetime-safety.
+            target_compile_options(${target} PRIVATE
+                "SHELL:-Xclang -flifetime-safety-inference -Xclang -fexperimental-lifetime-safety-tu-analysis")
+        endif()
     endif()
 endfunction()
 
@@ -421,6 +447,37 @@ if(TEMPLATE_BUILD_EXTENSION)
         endif()
 
         if(TEMPLATE_EXT_ENGINE_BINDING)
+            if(TEMPLATE_EXT_HOOK_SDK)
+                # Prebuilt SafetyHook + Zydis wheel layer. The headers/libs
+                # are consumed only by template_binding (C++23 for SafetyHook),
+                # never by kernel/platform targets.
+                set(_template_hook_arch "64")
+                if(TEMPLATE_ARCH STREQUAL "32" OR
+                   (TEMPLATE_ARCH STREQUAL "native" AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8))
+                    set(_template_hook_arch "32")
+                endif()
+                set(_template_hook_lib_dir
+                    "${TEMPLATE_HOOK_SDK_DIR}/lib/linux${_template_hook_arch}")
+                if(NOT EXISTS "${TEMPLATE_HOOK_SDK_DIR}/include/safetyhook.hpp")
+                    message(FATAL_ERROR
+                        "TEMPLATE_EXT_HOOK_SDK=ON but ${TEMPLATE_HOOK_SDK_DIR}/include/safetyhook.hpp is missing.\n"
+                        "Build the hook layer: bash scripts/build-hook-sdk-image.sh")
+                endif()
+                foreach(_hook_lib safetyhook Zydis)
+                    if(NOT EXISTS "${_template_hook_lib_dir}/lib${_hook_lib}.a")
+                        message(FATAL_ERROR
+                            "TEMPLATE_EXT_HOOK_SDK=ON but ${_template_hook_lib_dir}/lib${_hook_lib}.a is missing.\n"
+                            "Build the hook layer for this arch: bash scripts/build-hook-sdk-image.sh")
+                    endif()
+                endforeach()
+                add_library(template_hook_sdk INTERFACE)
+                target_include_directories(template_hook_sdk SYSTEM INTERFACE
+                    "${TEMPLATE_HOOK_SDK_DIR}/include")
+                target_link_libraries(template_hook_sdk INTERFACE
+                    "${_template_hook_lib_dir}/libsafetyhook.a"
+                    "${_template_hook_lib_dir}/libZydis.a")
+            endif()
+
             # Only this target may include engine/SDK headers or touch engine
             # globals. It links contracts only; domain modules never see it.
             add_library(template_binding STATIC
@@ -440,6 +497,15 @@ if(TEMPLATE_BUILD_EXTENSION)
                 "${HL2SDK_DIR}/public/game/server")
             target_compile_definitions(template_binding PRIVATE
                 TEMPLATE_EXT_ENGINE_BINDING=1)
+            if(TEMPLATE_EXT_HOOK_SDK)
+                target_link_libraries(template_binding PRIVATE template_hook_sdk)
+                target_compile_definitions(template_binding PRIVATE
+                    TEMPLATE_EXT_HOOK_SDK=1)
+                # SafetyHook headers use C++23 std::expected; only the binding
+                # TU is raised, the extension/kernel remain C++20.
+                set_target_properties(template_binding PROPERTIES
+                    CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            endif()
             target_compile_options(template_binding PRIVATE
                 ${TEMPLATE_TARGET_FLAGS} -pthread)
             template_bounds_enforced(src/binding/sourcemod_engine_binding.cpp)
@@ -462,10 +528,12 @@ if(TEMPLATE_BUILD_EXTENSION)
         # SDK glue is third-party code: keep -Werror for our sources only.
         set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
             PROPERTIES COMPILE_OPTIONS "-Wno-error")
-        # SourcePawn hands the native a `const cell_t *params` whose length is
-        # not in the type; that glue stays outside the bounds-warning set, like
-        # SDK headers. The composition root is plain C++ and stays enforced.
-        template_bounds_enforced(src/extension/composition_root.cpp)
+        # SourcePawn hands the native an untyped `const cell_t *params`; the
+        # single raw-pointer read is isolated by a local pragma in extension.cpp
+        # (documented exemption). All other project sources stay enforced.
+        template_bounds_enforced(
+            src/extension/composition_root.cpp
+            src/extension/extension.cpp)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_link_libraries(template_ext PRIVATE template_async_log)
         endif()

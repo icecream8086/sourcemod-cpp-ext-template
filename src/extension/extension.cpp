@@ -44,12 +44,26 @@ public:
 public:
     static cell_t Native_Distance(IPluginContext *, const cell_t *params)
     {
+        // SourcePawn hands us an untyped const cell_t*; the SDK type carries no
+        // argument count. This is the one raw-pointer boundary in the
+        // template: read params[1..6] only after the null check. The narrow
+        // pragma is recorded in docs/LLVM23-PLAYBOOK.md.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
+#endif
+        if (params == nullptr)
+            return 0;
         const std::array<float, 1> ax{sp_ctof(params[1])};
         const std::array<float, 1> ay{sp_ctof(params[2])};
         const std::array<float, 1> az{sp_ctof(params[3])};
         const std::array<float, 1> bx{sp_ctof(params[4])};
         const std::array<float, 1> by{sp_ctof(params[5])};
         const std::array<float, 1> bz{sp_ctof(params[6])};
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
         float out = 0.0f;
         const template_ext::DistanceBatchFn fn = g_Runtime.distance;

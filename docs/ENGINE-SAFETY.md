@@ -72,6 +72,39 @@ public:
 `docs/HOOK-SDK.md`：把签名/offset/字节校验、安装和回滚都封在
 `src/binding/` 内；失败时保持 capability 为 false，绝不留下半套 hook。
 
+## 可选 hook SDK（第三方轮子）
+
+lobby-guard 的 inline/MidHook 不是自研重定位器，而是使用 SourceMod SDK 内的
+**SafetyHook + Zydis**，由它的开发镜像 `containers/dev/Containerfile` 从 SDK
+源码离线预编译成 32 位 PIC 静态库（`/opt/lobby-guard-sdk`）。模板用同样的
+镜像分层方式提供可选的轮子层：
+
+```bash
+bash scripts/build-sdk-image.sh             # 需要先有 sm-cpp-sdk:cs2-64
+sudo -n -u smdev bash scripts/build-hook-sdk-image.sh
+# -> localhost/sm-cpp-hook-sdk:23（/opt/sm-cpp-hook-sdk）
+```
+
+`containers/hooks/Containerfile` 的 source 阶段从参考镜像
+`localhost/bucket-build:dev-http-c23-uv` 的
+`/opt/sdk/sourcemod/public/safetyhook` 读取源码，编译 32/64 位
+`libsafetyhook.a` + `libZydis.a`，并生成 `BUILD-INFO.txt`（SDK commit、源文件
+与归档 SHA256、编译器）。final 阶段只是把它复制进模板 SDK 镜像，不拉网络，
+不把 SafetyHook 变成运行时 `.so`。
+
+CMake 选项：
+
+- `-DTEMPLATE_EXT_ENGINE_BINDING=ON` 启用 `template_binding`；
+- 再加 `-DTEMPLATE_EXT_HOOK_SDK=ON` 才会添加 `template_hook_sdk` 接口 target，
+  把 `SafetyHook`/`Zydis` 头作为 `SYSTEM PRIVATE` include、静态库只链接到
+  `template_binding`；只有这个 target 会被提升为 C++23。
+- `TEMPLATE_HOOK_SDK_DIR` 默认 `/opt/sm-cpp-hook-sdk`；缺少
+  `include/safetyhook.hpp` 或当前架构的静态库时 configure 直接失败。
+
+模板本身不携带 hook 逻辑；下游把需要验证的 gate/hook 代码放进
+`src/binding/`，用 `ScopeExit` 处理部分安装失败后的回滚，并用
+`EngineBindingStatus`/capability 保持 fail-closed。
+
 ## 可观测性与 fail-closed
 
 - `EngineBindingStatus::verified` 只有在绑定确实完成它声明的校验/挂接后才为

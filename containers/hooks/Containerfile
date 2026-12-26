@@ -1,0 +1,89 @@
+# syntax=docker/dockerfile:1.7
+#
+# Optional hook-SDK layer for the SourceMod C++ extension template.
+#
+# Reference image: localhost/bucket-build:dev-http-c23-uv supplies SafetyHook
+# and Zydis sources in the SourceMod SDK at
+# /opt/sdk/sourcemod/public/safetyhook (the same wheel used by
+# sourcemod-lobby-guard). This layer builds both 32-bit and 64-bit PIC static
+# libraries once, and copies only headers/libraries/licenses/BUILD-INFO into
+# the template SDK image under /opt/sm-cpp-hook-sdk.
+#
+# Build (offline; both images must already exist locally):
+#   bash scripts/build-hook-sdk-image.sh
+#   # -> localhost/sm-cpp-hook-sdk:23
+
+ARG SOURCE_IMAGE=localhost/bucket-build:dev-http-c23-uv
+ARG BASE_IMAGE=localhost/sm-cpp-sdk:cs2-64
+
+FROM ${SOURCE_IMAGE} AS hook-sdk
+ARG SOURCE_IMAGE
+USER root
+
+RUN set -eux; \
+    hooks=/opt/sdk/sourcemod/public/safetyhook; \
+    prefix=/opt/sm-cpp-hook-sdk; \
+    build=/tmp/sm-cpp-hook-build; \
+    rm -rf "$build" "$prefix"; \
+    mkdir -p "$build" \
+             "$prefix/include/safetyhook" \
+             "$prefix/lib/linux32" "$prefix/lib/linux64" \
+             "$prefix/share/licenses"; \
+    for arch in 32 64; do \
+        mflag="-m$arch"; \
+        clang $mflag -std=c11 -O2 -fPIC -DNDEBUG \
+            -I"$hooks/zydis" \
+            -c "$hooks/zydis/Zydis.c" -o "$build/Zydis$arch.o"; \
+        ar rcs "$build/libZydis$arch.a" "$build/Zydis$arch.o"; \
+        for src in "$hooks"/src/*.cpp; do \
+            obj="$build/safetyhook_${arch}_$(basename "${src%.cpp}").o"; \
+            clang++ $mflag -std=c++23 -O2 -fPIC -fvisibility=hidden \
+                -fno-exceptions -fno-rtti -fstack-protector-strong \
+                -D_FORTIFY_SOURCE=2 -DNDEBUG \
+                -I"$hooks/include" -I"$hooks/zydis" \
+                -c "$src" -o "$obj"; \
+        done; \
+        ar rcs "$build/libsafetyhook$arch.a" \
+            "$build"/safetyhook_"$arch"_*.o; \
+        cp "$build/libsafetyhook$arch.a" "$prefix/lib/linux$arch/libsafetyhook.a"; \
+        cp "$build/libZydis$arch.a" "$prefix/lib/linux$arch/libZydis.a"; \
+    done; \
+    cp "$hooks/include/safetyhook.hpp" "$prefix/include/"; \
+    cp "$hooks/include/expected.hpp" "$prefix/include/"; \
+    cp -R "$hooks/include/safetyhook/." "$prefix/include/safetyhook/"; \
+    cp "$hooks/zydis/Zydis.h" "$prefix/include/"; \
+    cp "$hooks/LICENSE" "$prefix/share/licenses/safetyhook-LICENSE"; \
+    if [ -f "$hooks/zydis/LICENSE" ]; then \
+        cp "$hooks/zydis/LICENSE" "$prefix/share/licenses/zydis-LICENSE"; \
+    fi; \
+    { \
+        echo "source_image=$SOURCE_IMAGE"; \
+        echo "sourcemod_safetyhook_commit=$(git -C "$hooks" rev-parse HEAD 2>/dev/null || echo unknown)"; \
+        echo "safetyhook_header=$(sha256sum "$hooks/include/safetyhook.hpp" | cut -d' ' -f1)"; \
+        echo "zydis_source=$(sha256sum "$hooks/zydis/Zydis.c" | cut -d' ' -f1)"; \
+        echo "compiler=$(clang++ --version | head -1)"; \
+        for arch in 32 64; do \
+            echo "libsafetyhook_linux$arch=$(sha256sum "$prefix/lib/linux$arch/libsafetyhook.a" | cut -d' ' -f1)"; \
+            echo "libZydis_linux$arch=$(sha256sum "$prefix/lib/linux$arch/libZydis.a" | cut -d' ' -f1)"; \
+        done; \
+    } > "$prefix/BUILD-INFO.txt"; \
+    rm -rf "$build"; \
+    chmod -R a+rX "$prefix"
+
+RUN set -eux; \
+    test -s /opt/sm-cpp-hook-sdk/lib/linux32/libsafetyhook.a; \
+    test -s /opt/sm-cpp-hook-sdk/lib/linux32/libZydis.a; \
+    test -s /opt/sm-cpp-hook-sdk/lib/linux64/libsafetyhook.a; \
+    test -s /opt/sm-cpp-hook-sdk/lib/linux64/libZydis.a; \
+    test -s /opt/sm-cpp-hook-sdk/include/safetyhook.hpp; \
+    test -s /opt/sm-cpp-hook-sdk/include/Zydis.h; \
+    file /opt/sm-cpp-hook-sdk/lib/linux32/*.a /opt/sm-cpp-hook-sdk/lib/linux64/*.a
+
+FROM ${BASE_IMAGE}
+ARG BASE_IMAGE
+USER root
+COPY --from=hook-sdk /opt/sm-cpp-hook-sdk /opt/sm-cpp-hook-sdk
+ENV TEMPLATE_HOOK_SDK_DIR=/opt/sm-cpp-hook-sdk
+LABEL org.opencontainers.image.title="sourcemod-cpp-template-hook-sdk" \
+      org.opencontainers.image.description="Template SDK image + prebuilt 32/64-bit SafetyHook/Zydis static libraries" \
+      org.opencontainers.image.base.name="${BASE_IMAGE}"
