@@ -55,6 +55,76 @@ native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**�
 `SM_SDK_DIR` / `HL2SDK_DIR`。细节见 `containers/dev/README.md` 与
 `containers/sdk/README.md`。
 
+## 标准构建入口：CMakePresets
+
+构建系统要求 **CMake >= 3.25**，所有本地/CI 标准组合通过
+[`CMakePresets.json`](../CMakePresets.json) 进入，不再手写多组 `-D`：
+
+| preset | 用途 |
+|---|---|
+| `linux-release` | Release host tests（native） |
+| `linux-debug` | Debug host tests |
+| `linux-32` | 32 位 Release host tests |
+| `linux-sanitize` / `linux-sanitize-32` | ASan + UBSan host tests |
+| `linux-lifetime-full` | 实验性 lifetime inference + TU analysis |
+| `linux-noavx` | 关闭 AVX2 变体，验证 scalar fallback |
+| `extension-l4d2-32` / `extension-cs2-64` | 扩展链路（SDK 路径来自环境变量 `SM_SDK_DIR`/`HL2SDK_DIR`/`MMSOURCE_DIR`） |
+| `extension-cs2-64-binding` | 64 位扩展 + EngineBinding |
+| `windows-host-release` | Windows host-only（clang-cl 23 + Ninja） |
+
+```bash
+cmake --preset linux-release
+cmake --build --preset linux-release -j
+ctest --preset linux-release
+cmake --build build/linux-release --target check_all -j
+```
+
+`check_all` 统一运行 host tests、`check_isa`、可用的 Z3 `verify`，以及存在
+扩展目标时的 `check_glibc`/`check_abi`/`check_package`。
+
+## 构建选项与默认行为
+
+- 单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认 `RelWithDebInfo`；presets 显式指定；
+- 标准测试开关是 `BUILD_TESTING`（`include(CTest)`）；旧的
+  `TEMPLATE_BUILD_TESTS` 只作为带弃用警告的兼容别名；
+- `TEMPLATE_CXX_STANDARD` 只支持 `20`；代码依赖 `std::jthread`/`std::span`/
+  `std::expected`，传入 17 会在配置阶段直接失败；
+- `TEMPLATE_WERROR=OFF` 会在所有项目目标上追加 `-Wno-error`（位于 strict
+  wrapper 的 `-Werror` 之后），确实是有效开关；第三方 gtest/bench 仍保持
+  `-Wno-error`；
+- `TEMPLATE_SANITIZE` 只接受模块中登记的支持项；与静态 libstdc++ 冲突时仍
+  自动关闭静态运行时并提示；
+- Fortify 使用按配置的 generator expression，支持多配置生成器；
+- 全局 ISA 污染检查覆盖 `-march=*`/`-mtune=*`/`-mavx*`/`-msse4*`、`/arch:avx*`
+  及 `-Xclang -target-cpu` 等显式形式；逃生门仍是
+  `TEMPLATE_ALLOW_UNSAFE_ISA_FLAGS=ON`；
+- 架构/ISA/警告选项按项目 target 应用，gtest 只同步架构位宽，不接受项目
+  warning/ISA 选项；
+- `third_party/manifest.json` 与 `scripts/check_third_party.py` 是依赖清单校验，
+  已注册为 CTest `third_party_manifest`；
+- `verify` 只在 Python3 可导入 `z3` 时注册；缺 Z3 时配置阶段给出提示。
+
+## Windows 当前边界（host-only）
+
+Windows 现在支持 **host-only** 构建与测试（native Windows VM/runner，如
+GitHub Actions `windows-2022`），使用：
+
+```powershell
+# 在 VS 开发者环境（vcvarsall / msvc-dev-cmd）中，PATH 提供 LLVM 23 clang-cl
+cmake --preset windows-host-release
+cmake --build --preset windows-host-release
+ctest --preset windows-host-release
+```
+
+- 工具链文件：`cmake/toolchains/clang-cl-strict.cmake`；
+- 只支持 `TEMPLATE_ARCH=native`；`TEMPLATE_BUILD_EXTENSION=ON` 会在 Windows
+  配置阶段明确失败；
+- Windows 上 `TEMPLATE_SANITIZE` 尚未支持，传入会明确失败；
+- ELF-only 的 `build_info_tests` 与 `check_isa`/扩展 ABI 检查在 Windows 不构建；
+- 不依赖 Windows 容器；GitHub Windows runner 是原生 Windows VM。
+- **Windows `.dll` 扩展目标尚未实现**，仍需 Windows SourceMod/HL2SDK
+  导入库、PE/COFF 校验与真实 srcds 加载验收；不要把 host-only 通过当成扩展支持。
+
 ## 各门禁在哪里跑
 
 | 门禁 | Clang 23 |
@@ -68,7 +138,10 @@ native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**�
 | `-fstack-clash-protection` / `-fcf-protection=full` / Fortify3 | ✅ |
 | lifetime inference + TU analysis（`TEMPLATE_LIFETIME_FULL=ON`） | ✅ 可选 |
 | host `ctest` / sanitizer | ✅ |
+| third_party manifest gate | ✅ |
 | 扩展 ABI / GLIBC / SDK 符号 | ✅ |
+| Windows host-only（clang-cl 23） | 🧪 CI job 已加入，待原生 `windows-2022` runner 首次通过 |
+| Windows `.dll` 扩展 | ❌ 尚未实现 |
 | 真实 srcds 加载 | 发布前手动 |
 
 ## 约定与边界
@@ -85,7 +158,9 @@ native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**�
 ## 发布检查清单
 
 ```bash
-bash scripts/check-lifetime.sh                          # 容器内 Clang 23 strict
-cmake --build build32 --target check_package            # 32 位扩展 + ABI/GLIBC
+cmake --build build/linux-release --target check_all -j     # 统一门禁
+bash scripts/check-lifetime.sh                              # 容器内 Clang 23 strict
+cmake --preset extension-l4d2-32                           # 32 位扩展（需 SDK）
+cmake --build --preset extension-l4d2-32 --target check_package
 # 测试服：sm exts list / sm plugins info
 ```

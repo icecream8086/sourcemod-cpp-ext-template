@@ -7,7 +7,7 @@ on:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -32,61 +32,27 @@ jobs:
         if: steps.pull.outcome != 'success'
         run: docker build -f containers/dev/Containerfile -t sm-cpp-dev:23 .
 
-      - name: Strict native tests
+      - name: Host presets (native, 32-bit, sanitizer, lifetime-full, noavx)
         run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF
-            cmake --build build -j2
-            ctest --test-dir build --output-on-failure'
-
-      - name: Strict 32-bit tests
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake -S . -B build32 -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-            cmake --build build32 -j2
-            ctest --test-dir build32 --output-on-failure'
-
-      - name: Sanitizer native + 32-bit
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF \
-              -DTEMPLATE_SANITIZE=address,undefined
-            cmake --build build-san -j2
-            ctest --test-dir build-san --output-on-failure
-            cmake -S . -B build-san32 -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32 \
-              -DTEMPLATE_SANITIZE=address,undefined
-            cmake --build build-san32 -j2
-            ctest --test-dir build-san32 --output-on-failure'
-
-      - name: Disable AVX2 + ISA audit
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake -S . -B build-noavx -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_DISABLE_AVX2=ON
-            cmake --build build-noavx -j2
-            ctest --test-dir build-noavx --output-on-failure
-            cmake --build build-noavx --target check_isa'
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -lc '
+            set -e
+            for preset in linux-release linux-32 linux-sanitize linux-sanitize-32 \
+                          linux-lifetime-full linux-noavx; do
+              echo "=== $preset ==="
+              cmake --preset "$preset"
+              cmake --build --preset "$preset" -j2
+              ctest --preset "$preset"
+            done
+            cmake --build build/linux-release --target check_all -j2'
 
       - name: QEMU 32/64-bit degradation
         run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake -S . -B build-q32 -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-            cmake --build build-q32 -j2
-            bash scripts/qemu_matrix.sh build-q32
-            cmake -S . -B build-q64 -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=64
-            cmake --build build-q64 -j2
-            bash scripts/qemu_matrix.sh build-q64'
-
-      - name: Formal checks
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -c '
-            cmake --build build --target verify'
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -lc '
+            set -e
+            cmake --build --preset linux-32 -j2
+            bash scripts/qemu_matrix.sh build/linux-32
+            cmake --build --preset linux-release -j2
+            bash scripts/qemu_matrix.sh build/linux-release'
 
       - name: Build SDK layer (example CS2/64-bit)
         run: |
@@ -96,19 +62,62 @@ jobs:
 
       - name: 64-bit extension gates (inside the SDK image)
         run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -c '
-            cmake -S . -B build-ext64 -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_ARCH=64 \
-              -DSM_SDK_DIR=/opt/sdk64/sourcemod \
-              -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
-              -DTEMPLATE_GLIBC_MAX=2.36
-            cmake --build build-ext64 --target template_ext check_glibc check_abi check_package -j2'
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -c '
-            cmake -S . -B build-ext64-binding -DCMAKE_BUILD_TYPE=Release \
-              -DTEMPLATE_ARCH=64 \
-              -DSM_SDK_DIR=/opt/sdk64/sourcemod \
-              -DHL2SDK_DIR=/opt/sdk64/hl2sdk \
-              -DTEMPLATE_GLIBC_MAX=2.36 \
-              -DTEMPLATE_EXT_ENGINE_BINDING=ON
-            cmake --build build-ext64-binding \
+          docker run --rm \
+            -e SM_SDK_DIR=/opt/sdk64/sourcemod \
+            -e HL2SDK_DIR=/opt/sdk64/hl2sdk \
+            -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -lc '
+            set -e
+            cmake --preset extension-cs2-64
+            cmake --build --preset extension-cs2-64 \
+              --target template_ext check_glibc check_abi check_package -j2
+            cmake --preset extension-cs2-64-binding
+            cmake --build --preset extension-cs2-64-binding \
               --target template_ext check_glibc check_abi check_package -j2'
+
+  windows-host:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install pinned LLVM 23 clang-cl
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $version = '23.1.7'
+          $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi
+          $process = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "LLVM install failed with exit code $($process.ExitCode)"
+          }
+          $llvm = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path "$llvm\clang-cl.exe")) {
+            throw "clang-cl.exe was not installed under $llvm"
+          }
+          $versionOutput = (& "$llvm\clang-cl.exe" --version | Select-Object -First 1)
+          Write-Host $versionOutput
+          if ($versionOutput -notmatch '23\.') {
+            throw "Expected LLVM 23 clang-cl, got: $versionOutput"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $llvm
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMPLATE_CLANG_CL=$llvm\clang-cl.exe"
+
+      - name: Configure, build and test (host only)
+        shell: pwsh
+        run: |
+          cmake --preset windows-host-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset windows-host-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --preset windows-host-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

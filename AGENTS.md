@@ -10,9 +10,9 @@
 docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
 bash scripts/dev-shell.sh           # 仓库挂载在 /work
 # 容器内：
-cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
-cmake --build build -j
-ctest --test-dir build --output-on-failure
+cmake --preset linux-release
+cmake --build --preset linux-release -j
+ctest --preset linux-release
 ```
 
 只有修改工具链时才本地重建镜像：
@@ -25,19 +25,22 @@ IMAGE=localhost/sm-cpp-dev:23 bash scripts/dev-shell.sh
 宿主机直连（严格模式是标准构建；必须装 `clang++-strict`，否则 configure 直接失败）：
 
 ```bash
-cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-ctest --test-dir build -L smoke --output-on-failure
+# 标准 preset 矩阵（CMake >= 3.25；默认 CMAKE_BUILD_TYPE=RelWithDebInfo）
+cmake --preset linux-release
+cmake --build --preset linux-release -j
+ctest --preset linux-release
+cmake --build build/linux-release --target check_all -j
+for p in linux-32 linux-sanitize linux-sanitize-32 linux-lifetime-full linux-noavx; do
+  cmake --preset "$p" && cmake --build --preset "$p" -j && ctest --preset "$p"
+done
 
-cmake -S . -B build32 -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-cmake --build build32 -j && ctest --test-dir build32 --output-on-failure
-
-cmake -S . -B build-san -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_SANITIZE=address,undefined
-cmake --build build-san -j && ctest --test-dir build-san --output-on-failure
+# Windows host-only：在原生 Windows VM/runner（VS 开发者环境 + LLVM 23 clang-cl）
+cmake --preset windows-host-release
+cmake --build --preset windows-host-release
+ctest --preset windows-host-release
 
 python3 -m pip install z3-solver
-cmake --build build --target verify
+cmake --build build/linux-release --target verify
 
 # L4D2 强制 strict profile（默认即 clang++-strict + C++20；显式指定可覆盖）
 cmake -S . -B build-strict \
@@ -58,23 +61,23 @@ bash scripts/check-lifetime.sh
 
 ```bash
 # 32 位 L4D2（SDK 自行挂载）
-cmake -S . -B build32 -DSM_SDK_DIR=... -DHL2SDK_DIR=... -DTEMPLATE_ARCH=32
+export SM_SDK_DIR=... HL2SDK_DIR=...
+cmake --preset extension-l4d2-32
 # 若扩展定义 SMEXT_CONF_METAMOD，再加 -DMMSOURCE_DIR=... -DTEMPLATE_EXT_NEEDS_METAMOD=ON
-cmake --build build32 --target template_ext
-cmake --build build32 --target check_glibc
-cmake --build build32 --target check_abi
-cmake --build build32 --target check_package
+cmake --build --preset extension-l4d2-32 --target template_ext check_glibc check_abi check_package
 
 # 64 位（base 不含 SDK；先构建 SDK 层，再在 SDK 镜像内构建）
 bash scripts/build-sdk-image.sh
 podman run --rm -it -v "$PWD:/work" -w /work localhost/sm-cpp-sdk:cs2-64 bash
-cmake -S . -B build64 -DTEMPLATE_ARCH=64 \
-  -DSM_SDK_DIR=/opt/sdk64/sourcemod -DHL2SDK_DIR=/opt/sdk64/hl2sdk
-cmake --build build64 --target template_ext check_glibc check_abi check_package
+export SM_SDK_DIR=/opt/sdk64/sourcemod HL2SDK_DIR=/opt/sdk64/hl2sdk
+cmake --preset extension-cs2-64
+cmake --build --preset extension-cs2-64 --target template_ext check_glibc check_abi check_package
+# EngineBinding 变体：cmake --preset extension-cs2-64-binding
 ```
 
 L4D2 服务器是 SM 1.12：用 1.12 头文件并设 `-DTEMPLATE_SM_API_MAX=8`；
-C++ 标准默认 20（`-DTEMPLATE_CXX_STANDARD=17|20` 可切；GCC12 + HL2SDK 有已知 ill-formed 构造，用 clang）；
+C++ 标准固定为 20（`TEMPLATE_CXX_STANDARD` 只接受 20；17 在配置阶段拒绝；
+GCC12 + HL2SDK 有已知 ill-formed 构造，用 clang）；
 master 头文件会生成 extension API 11，服务器直接拒载。
 
 ## 架构约束（内核式边界）
@@ -155,10 +158,12 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] 非法输入返回 `false`，不崩（空 span、超大 count）
 - [ ] `ctest -L smoke` 通过（含 `gtest_smoke`；gtest/gmock 仅测试，不进扩展）
 - [ ] `ctest` 通过（含 `template_module_boundaries`、`template_architecture_self_test`、
-      `scope_exit` 与 `worker_pool`；共 13 项）
+      `third_party_manifest`、`scope_exit` 与 `worker_pool`；共 14 项）
+- [ ] `cmake --build build/linux-release --target check_all -j` 通过
+- [ ] Windows host-only 改动时 `windows-host-release` 在原生 Windows runner 通过
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
-- [ ] `cmake --build build --target verify` 通过（L1–L4）
+- [ ] `cmake --build build/linux-release --target verify` 通过（L1–L4）
 - [ ] `TEMPLATE_ARCH=32` 与 native 构建都通过
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
 - [ ] `bash scripts/check-lifetime.sh` 通过（Clang 23 strict 镜像）

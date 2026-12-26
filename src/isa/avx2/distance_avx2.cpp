@@ -2,7 +2,8 @@
 
 #include <cmath>
 
-#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#if (defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)) && \
+    (defined(__GNUC__) || defined(__clang__))
 #include <immintrin.h>
 #define TEMPLATE_X86 1
 #endif

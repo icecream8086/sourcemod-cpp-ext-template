@@ -1,0 +1,171 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Linux Release host tests",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "linux-debug",
+      "displayName": "Linux Debug host tests",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "linux-32",
+      "displayName": "Linux 32-bit Release host tests",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "TEMPLATE_ARCH": "32",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "linux-sanitize",
+      "displayName": "Linux ASan + UBSan host tests",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "TEMPLATE_SANITIZE": "address,undefined",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "linux-sanitize-32",
+      "displayName": "Linux 32-bit ASan + UBSan host tests",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "TEMPLATE_ARCH": "32",
+        "TEMPLATE_SANITIZE": "address,undefined",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "linux-lifetime-full",
+      "displayName": "Linux host tests with Clang 23 lifetime inference",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "TEMPLATE_LIFETIME_FULL": "ON",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "linux-noavx",
+      "displayName": "Linux host tests with AVX2 variant disabled",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "TEMPLATE_DISABLE_AVX2": "ON",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "extension-l4d2-32",
+      "displayName": "L4D2 32-bit extension (set SM_SDK_DIR and HL2SDK_DIR)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "ON",
+        "TEMPLATE_ARCH": "32",
+        "TEMPLATE_GLIBC_MAX": "2.31",
+        "SM_SDK_DIR": "$env{SM_SDK_DIR}",
+        "HL2SDK_DIR": "$env{HL2SDK_DIR}",
+        "MMSOURCE_DIR": "$env{MMSOURCE_DIR}"
+      }
+    },
+    {
+      "name": "extension-cs2-64",
+      "displayName": "CS2 64-bit extension (set SM_SDK_DIR and HL2SDK_DIR)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "ON",
+        "TEMPLATE_ARCH": "64",
+        "TEMPLATE_GLIBC_MAX": "2.36",
+        "SM_SDK_DIR": "$env{SM_SDK_DIR}",
+        "HL2SDK_DIR": "$env{HL2SDK_DIR}",
+        "MMSOURCE_DIR": "$env{MMSOURCE_DIR}"
+      }
+    },
+    {
+      "name": "extension-cs2-64-binding",
+      "displayName": "CS2 64-bit extension with EngineBinding",
+      "inherits": "extension-cs2-64",
+      "cacheVariables": {
+        "TEMPLATE_EXT_ENGINE_BINDING": "ON"
+      }
+    },
+    {
+      "name": "windows-host-release",
+      "displayName": "Windows host tests with clang-cl 23",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/clang-cl-strict.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TEMPLATE_BUILD_EXTENSION": "OFF",
+        "TEMPLATE_BUILD_BENCH": "OFF",
+        "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "linux-release", "configurePreset": "linux-release"},
+    {"name": "linux-debug", "configurePreset": "linux-debug"},
+    {"name": "linux-32", "configurePreset": "linux-32"},
+    {"name": "linux-sanitize", "configurePreset": "linux-sanitize"},
+    {"name": "linux-sanitize-32", "configurePreset": "linux-sanitize-32"},
+    {"name": "linux-lifetime-full", "configurePreset": "linux-lifetime-full"},
+    {"name": "linux-noavx", "configurePreset": "linux-noavx"},
+    {"name": "extension-l4d2-32", "configurePreset": "extension-l4d2-32"},
+    {"name": "extension-cs2-64", "configurePreset": "extension-cs2-64"},
+    {"name": "extension-cs2-64-binding", "configurePreset": "extension-cs2-64-binding"},
+    {"name": "windows-host-release", "configurePreset": "windows-host-release"}
+  ],
+  "testPresets": [
+    {"name": "linux-release", "configurePreset": "linux-release", "output": {"outputOnFailure": true}},
+    {"name": "linux-debug", "configurePreset": "linux-debug", "output": {"outputOnFailure": true}},
+    {"name": "linux-32", "configurePreset": "linux-32", "output": {"outputOnFailure": true}},
+    {"name": "linux-sanitize", "configurePreset": "linux-sanitize", "output": {"outputOnFailure": true}},
+    {"name": "linux-sanitize-32", "configurePreset": "linux-sanitize-32", "output": {"outputOnFailure": true}},
+    {"name": "linux-lifetime-full", "configurePreset": "linux-lifetime-full", "output": {"outputOnFailure": true}},
+    {"name": "linux-noavx", "configurePreset": "linux-noavx", "output": {"outputOnFailure": true}},
+    {"name": "extension-l4d2-32", "configurePreset": "extension-l4d2-32", "output": {"outputOnFailure": true}},
+    {"name": "extension-cs2-64", "configurePreset": "extension-cs2-64", "output": {"outputOnFailure": true}},
+    {"name": "extension-cs2-64-binding", "configurePreset": "extension-cs2-64-binding", "output": {"outputOnFailure": true}},
+    {"name": "windows-host-release", "configurePreset": "windows-host-release", "output": {"outputOnFailure": true}}
+  ]
+}

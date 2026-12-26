@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "dependencies": [
+    {
+      "name": "googletest",
+      "version": "1.12.1",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/google/googletest",
+      "license": "BSD-3-Clause",
+      "usage": "test",
+      "path": "third_party/googletest"
+    },
+    {
+      "name": "nanobench",
+      "version": "4.6.0",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/martinus/nanobench",
+      "license": "MIT",
+      "usage": "bench",
+      "path": "third_party/nanobench"
+    },
+    {
+      "name": "radix-heap",
+      "version": "unknown",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/iwiwi/radix-heap",
+      "license": "MIT",
+      "usage": "reference",
+      "path": "third_party/radix-heap"
+    },
+    {
+      "name": "readerwriterqueue",
+      "version": "unknown",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/cameron314/readerwriterqueue",
+      "license": "BSD-2-Clause",
+      "usage": "test",
+      "path": "third_party/readerwriterqueue"
+    },
+    {
+      "name": "robin_hood",
+      "version": "3.11.5",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/martinus/robin-hood-hashing",
+      "license": "MIT",
+      "usage": "reference",
+      "path": "third_party/robin_hood"
+    },
+    {
+      "name": "ska_sort",
+      "version": "unknown",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/skarupke/ska_sort",
+      "license": "BSL-1.0",
+      "usage": "reference",
+      "path": "third_party/ska_sort"
+    },
+    {
+      "name": "spdlog",
+      "version": "1.15.3",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/gabime/spdlog",
+      "license": "MIT",
+      "usage": "runtime",
+      "path": "third_party/spdlog"
+    },
+    {
+      "name": "spscqueue",
+      "version": "unknown",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/rigtorp/SPSCQueue",
+      "license": "MIT",
+      "usage": "test",
+      "path": "third_party/spscqueue"
+    },
+    {
+      "name": "tinyfsm",
+      "version": "unknown",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/digint/tinyfsm",
+      "license": "MIT",
+      "usage": "test",
+      "path": "third_party/tinyfsm"
+    },
+    {
+      "name": "tl_expected",
+      "version": "1.3.1",
+      "commit": "unrecorded",
+      "upstream": "https://github.com/TartanLlama/expected",
+      "license": "CC0-1.0",
+      "usage": "runtime",
+      "path": "third_party/tl_expected"
+    }
+  ]
+}

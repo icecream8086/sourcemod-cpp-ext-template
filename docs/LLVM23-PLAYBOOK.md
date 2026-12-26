@@ -45,37 +45,19 @@ null 检查，并用局部 pragma 标记一行区域，注释指向本文。
 在标准镜像里：
 
 ```bash
-# 1) host native + 32 位 strict
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTEMPLATE_BUILD_EXTENSION=OFF
-cmake --build build -j && ctest --test-dir build --output-on-failure
+# 标准 CMake >= 3.25 preset 入口：
+for p in linux-release linux-32 linux-sanitize linux-sanitize-32 \
+         linux-lifetime-full linux-noavx; do
+  cmake --preset "$p"
+  cmake --build --preset "$p" -j
+  ctest --preset "$p"
+done
 
-cmake -S . -B build32 -DCMAKE_BUILD_TYPE=Release \
-  -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-cmake --build build32 -j && ctest --test-dir build32 --output-on-failure
-
-# 2) host ASan + UBSan（L4D2 32 位也跑一遍）
-cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Release \
-  -DTEMPLATE_BUILD_EXTENSION=OFF \
-  -DTEMPLATE_SANITIZE=address,undefined
-cmake --build build-san -j && ctest --test-dir build-san --output-on-failure
-
-cmake -S . -B build-san32 -DCMAKE_BUILD_TYPE=Release \
-  -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32 \
-  -DTEMPLATE_SANITIZE=address,undefined
-cmake --build build-san32 -j && ctest --test-dir build-san32 --output-on-failure
-
-# 3) disabled-AVX2 + ISA audit
-cmake -S . -B build-noavx -DCMAKE_BUILD_TYPE=Release \
-  -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_DISABLE_AVX2=ON
-cmake --build build-noavx -j && ctest --test-dir build-noavx --output-on-failure
-cmake --build build-noavx --target check_isa
-
-# 4) Z3 formal checks
-cmake --build build --target verify
+# 统一门禁：host tests + ISA audit + Z3 verify（若可 import z3）+ 可用扩展 ABI/包检查
+cmake --build build/linux-release --target check_all -j
 ```
 
-CI 的 `Strict native tests` / `Strict 32-bit tests` / `Sanitizer native + 32-bit` /
-`Disable AVX2 + ISA audit` / `Formal checks` 步骤就是这套命令。
+CI 的 `Host presets` 与 `check_all` 步骤就是这套命令。
 
 ## 3. 五类检查的用法与案例
 
@@ -153,8 +135,9 @@ virtual EngineEventCapabilities WatchEvents(
 Clang 23 还带两个实验性后端选项（默认关闭，编译更慢）：
 
 ```bash
-cmake -S . -B build-lifetime-full -DCMAKE_BUILD_TYPE=Release \
-  -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_LIFETIME_FULL=ON
+cmake --preset linux-lifetime-full
+cmake --build --preset linux-lifetime-full -j
+ctest --preset linux-lifetime-full
 ```
 
 对应 `-Xclang -flifetime-safety-inference -Xclang
@@ -211,8 +194,10 @@ error: function with 'nonblocking' attribute must not call non-'nonblocking'
 ### 3.4 Sanitizer：host-only 的运行时检查
 
 ```bash
-cmake -S . -B build-san -DTEMPLATE_BUILD_EXTENSION=OFF \
-  -DTEMPLATE_SANITIZE=address,undefined
+cmake --preset linux-sanitize
+cmake --build --preset linux-sanitize -j
+ctest --preset linux-sanitize
+# 32 位：linux-sanitize-32
 ```
 
 选项会追加 `-fno-sanitize-recover=all`：UBSan 命中后测试进程立即失败，而不是
