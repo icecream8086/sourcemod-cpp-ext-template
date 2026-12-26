@@ -3,19 +3,44 @@ name: Build Windows L4D2 extension
 on:
   workflow_call:
     inputs:
+      preset:
+        type: string
+        required: false
+        default: windows-l4d2-32
+      extension-filename:
+        type: string
+        required: false
+        default: template.ext.2.l4d2.dll
+      autoload-name:
+        type: string
+        required: false
+        default: template.autoload
       artifact-name:
         type: string
         required: false
         default: template-extension-windows-l4d2-32
+    outputs:
+      artifact:
+        description: Uploaded Windows extension artifact name
+        value: ${{ jobs.build.outputs.artifact }}
 
 jobs:
   build:
     name: Windows L4D2 32-bit extension build
     runs-on: windows-2022
+    timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Record artifact metadata
+        id: meta
+        shell: pwsh
+        run: |
+          "artifact=${{ inputs.artifact-name }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Checkout pinned SourceMod SDK (L4D2 / SM 1.12)
         uses: actions/checkout@v4
@@ -69,18 +94,19 @@ jobs:
           SM_SDK_DIR: ${{ github.workspace }}\.sdk\sourcemod
           HL2SDK_DIR: ${{ github.workspace }}\.sdk\hl2sdk
         run: |
-          cmake --preset windows-l4d2-32
+          cmake --preset "${{ inputs.preset }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build --preset windows-l4d2-32 --target template_ext -j 2
+          cmake --build --preset "${{ inputs.preset }}" --target template_ext -j 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $dll = Get-ChildItem build/windows-l4d2-32 -Filter 'template.ext.2.l4d2.dll' -Recurse | Select-Object -First 1
+          $buildDir = "build/${{ inputs.preset }}"
+          $dll = Get-ChildItem $buildDir -Filter '${{ inputs.extension-filename }}' -Recurse | Select-Object -First 1
           if (-not $dll) { throw 'Windows extension DLL was not produced' }
-          $autoload = Join-Path $dll.DirectoryName 'template.autoload'
-          if (-not (Test-Path $autoload)) { throw 'template.autoload was not produced' }
+          $autoload = Join-Path $dll.DirectoryName '${{ inputs.autoload-name }}'
+          if (-not (Test-Path $autoload)) { throw '${{ inputs.autoload-name }} was not produced' }
           $extDir = 'dist/windows/addons/sourcemod/extensions'
           New-Item -ItemType Directory -Force -Path $extDir | Out-Null
-          Copy-Item -Force $dll.FullName (Join-Path $extDir 'template.ext.2.l4d2.dll')
-          Copy-Item -Force $autoload (Join-Path $extDir 'template.autoload')
+          Copy-Item -Force $dll.FullName (Join-Path $extDir '${{ inputs.extension-filename }}')
+          Copy-Item -Force $autoload (Join-Path $extDir '${{ inputs.autoload-name }}')
           Get-ChildItem $extDir | Select-Object FullName, Length
 
       - uses: actions/upload-artifact@v4

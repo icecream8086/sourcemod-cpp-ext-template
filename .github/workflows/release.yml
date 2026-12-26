@@ -7,9 +7,23 @@ on:
         description: "Release tag, e.g. v1.0.0-beta"
         required: true
         type: string
+      draft:
+        description: "Create as draft release"
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: "Mark release as prerelease"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
 
 jobs:
   linux-extension:
@@ -26,6 +40,7 @@ jobs:
     name: publish GitHub release
     needs: package
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +69,8 @@ jobs:
           name: ${{ inputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
           files: |
             release-assets/template-linux-cs2-64.tar.gz
             release-assets/template-windows-l4d2-32.zip

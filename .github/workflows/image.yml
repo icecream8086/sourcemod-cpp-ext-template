@@ -18,6 +18,7 @@ permissions:
 jobs:
   publish-dev-image:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:

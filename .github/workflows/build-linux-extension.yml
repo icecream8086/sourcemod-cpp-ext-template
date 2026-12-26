@@ -3,17 +3,45 @@ name: Build Linux extension
 on:
   workflow_call:
     inputs:
+      preset:
+        type: string
+        required: false
+        default: extension-cs2-64
+      binding-preset:
+        type: string
+        required: false
+        default: extension-cs2-64-binding
+      extension-filename:
+        type: string
+        required: false
+        default: template.ext.2.cs2.so
+      autoload-name:
+        type: string
+        required: false
+        default: template.autoload
       artifact-name:
         type: string
         required: false
         default: template-extension-linux-cs2-64
+    outputs:
+      artifact:
+        description: Uploaded Linux extension artifact name
+        value: ${{ jobs.build.outputs.artifact }}
 
 jobs:
   build:
     name: Linux CS2 64-bit extension build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Record artifact metadata
+        id: meta
+        shell: bash
+        run: echo "artifact=${{ inputs.artifact-name }}" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/ensure-dev-image
 
@@ -30,19 +58,19 @@ jobs:
             -e HL2SDK_DIR=/opt/sdk64/hl2sdk \
             -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -lc '
             set -e
-            cmake --preset extension-cs2-64
-            cmake --build --preset extension-cs2-64 \
+            cmake --preset "${{ inputs.preset }}"
+            cmake --build --preset "${{ inputs.preset }}" \
               --target template_ext check_glibc check_abi check_package -j2
-            cmake --preset extension-cs2-64-binding
-            cmake --build --preset extension-cs2-64-binding \
+            cmake --preset "${{ inputs.binding-preset }}"
+            cmake --build --preset "${{ inputs.binding-preset }}" \
               --target template_ext check_glibc check_abi check_package -j2'
 
       - name: Stage Linux extension artifact
         run: |
           mkdir -p dist/linux/addons/sourcemod/extensions
-          cp build/extension-cs2-64/template.ext.2.cs2.so \
+          cp "build/${{ inputs.preset }}/${{ inputs.extension-filename }}" \
              dist/linux/addons/sourcemod/extensions/
-          cp build/extension-cs2-64/template.autoload \
+          cp "build/${{ inputs.preset }}/${{ inputs.autoload-name }}" \
              dist/linux/addons/sourcemod/extensions/
           find dist/linux -type f -printf '%s %p\n'
 
