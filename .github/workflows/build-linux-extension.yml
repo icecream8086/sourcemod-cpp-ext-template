@@ -1,0 +1,53 @@
+name: Build Linux extension
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        type: string
+        required: false
+        default: template-extension-linux-cs2-64
+
+jobs:
+  build:
+    name: Linux CS2 64-bit extension build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/ensure-dev-image
+
+      - name: Build SDK layer (example CS2/64-bit)
+        run: |
+          docker build -f containers/sdk/Containerfile \
+            --build-arg BASE_IMAGE=sm-cpp-dev:23 \
+            -t sm-cpp-sdk:cs2-64 .
+
+      - name: 64-bit extension gates (inside the SDK image)
+        run: |
+          docker run --rm \
+            -e SM_SDK_DIR=/opt/sdk64/sourcemod \
+            -e HL2SDK_DIR=/opt/sdk64/hl2sdk \
+            -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -lc '
+            set -e
+            cmake --preset extension-cs2-64
+            cmake --build --preset extension-cs2-64 \
+              --target template_ext check_glibc check_abi check_package -j2
+            cmake --preset extension-cs2-64-binding
+            cmake --build --preset extension-cs2-64-binding \
+              --target template_ext check_glibc check_abi check_package -j2'
+
+      - name: Stage Linux extension artifact
+        run: |
+          mkdir -p dist/linux/addons/sourcemod/extensions
+          cp build/extension-cs2-64/template.ext.2.cs2.so \
+             dist/linux/addons/sourcemod/extensions/
+          cp build/extension-cs2-64/template.autoload \
+             dist/linux/addons/sourcemod/extensions/
+          find dist/linux -type f -printf '%s %p\n'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: dist/linux
+          if-no-files-found: error

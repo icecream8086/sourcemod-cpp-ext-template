@@ -138,6 +138,7 @@ void AsyncLog::Flush() noexcept
     }
     catch (...)
     {
+        IgnoreCaughtException();
     }
 }
 }

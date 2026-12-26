@@ -1,0 +1,34 @@
+name: Set up pinned LLVM 23 clang-cl
+description: Install LLVM 23 on a native Windows runner and expose clang-cl to CMake.
+inputs:
+  version:
+    description: LLVM Windows release version
+    required: false
+    default: '23.1.7'
+runs:
+  using: composite
+  steps:
+    - name: Install pinned LLVM 23 clang-cl
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $version = '${{ inputs.version }}'
+        $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
+        $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi
+        $process = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
+        if ($process.ExitCode -notin @(0, 3010)) {
+          throw "LLVM install failed with exit code $($process.ExitCode)"
+        }
+        $llvm = 'C:\Program Files\LLVM\bin'
+        if (-not (Test-Path "$llvm\clang-cl.exe")) {
+          throw "clang-cl.exe was not installed under $llvm"
+        }
+        $versionOutput = (& "$llvm\clang-cl.exe" --version | Select-Object -First 1)
+        Write-Host $versionOutput
+        if ($versionOutput -notmatch '23\.') {
+          throw "Expected LLVM 23 clang-cl, got: $versionOutput"
+        }
+        Add-Content -Path $env:GITHUB_PATH -Value $llvm
+        Add-Content -Path $env:GITHUB_ENV -Value "TEMPLATE_CLANG_CL=$llvm\clang-cl.exe"

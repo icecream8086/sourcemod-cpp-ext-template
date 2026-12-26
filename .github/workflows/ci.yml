@@ -5,32 +5,28 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  workflows:
+    name: lint workflows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: raven-actions/actionlint@v2
+
   linux:
+    name: Linux host tests and gates
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve dev image
-        id: image
-        shell: bash
-        run: |
-          hash=$(sha256sum containers/dev/Containerfile scripts/clang-strict.sh \
-                 | sha256sum | cut -c1-16)
-          echo "ref=ghcr.io/${{ github.repository }}:${hash}" >> "$GITHUB_OUTPUT"
-
-      - name: Pull dev image
-        id: pull
-        continue-on-error: true
-        run: docker pull "${{ steps.image.outputs.ref }}"
-
-      - name: Tag pulled image
-        if: steps.pull.outcome == 'success'
-        run: docker tag "${{ steps.image.outputs.ref }}" sm-cpp-dev:23
-
-      - name: Build standard image
-        if: steps.pull.outcome != 'success'
-        run: docker build -f containers/dev/Containerfile -t sm-cpp-dev:23 .
+      - uses: ./.github/actions/ensure-dev-image
 
       - name: Host presets (native, 32-bit, sanitizer, lifetime-full, noavx)
         run: |
@@ -54,27 +50,13 @@ jobs:
             cmake --build --preset linux-release -j2
             bash scripts/qemu_matrix.sh build/linux-release'
 
-      - name: Build SDK layer (example CS2/64-bit)
-        run: |
-          docker build -f containers/sdk/Containerfile \
-            --build-arg BASE_IMAGE=sm-cpp-dev:23 \
-            -t sm-cpp-sdk:cs2-64 .
-
-      - name: 64-bit extension gates (inside the SDK image)
-        run: |
-          docker run --rm \
-            -e SM_SDK_DIR=/opt/sdk64/sourcemod \
-            -e HL2SDK_DIR=/opt/sdk64/hl2sdk \
-            -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 bash -lc '
-            set -e
-            cmake --preset extension-cs2-64
-            cmake --build --preset extension-cs2-64 \
-              --target template_ext check_glibc check_abi check_package -j2
-            cmake --preset extension-cs2-64-binding
-            cmake --build --preset extension-cs2-64-binding \
-              --target template_ext check_glibc check_abi check_package -j2'
+  extension-linux:
+    name: Linux extension bundle
+    needs: linux
+    uses: ./.github/workflows/build-linux-extension.yml
 
   windows-host:
+    name: Windows host-only build
     runs-on: windows-2022
     needs: linux
     steps:
@@ -88,30 +70,7 @@ jobs:
         with:
           arch: x64
 
-      - name: Install pinned LLVM 23 clang-cl
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          $version = '23.1.7'
-          $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
-          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi
-          $process = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
-          if ($process.ExitCode -notin @(0, 3010)) {
-            throw "LLVM install failed with exit code $($process.ExitCode)"
-          }
-          $llvm = 'C:\Program Files\LLVM\bin'
-          if (-not (Test-Path "$llvm\clang-cl.exe")) {
-            throw "clang-cl.exe was not installed under $llvm"
-          }
-          $versionOutput = (& "$llvm\clang-cl.exe" --version | Select-Object -First 1)
-          Write-Host $versionOutput
-          if ($versionOutput -notmatch '23\.') {
-            throw "Expected LLVM 23 clang-cl, got: $versionOutput"
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $llvm
-          Add-Content -Path $env:GITHUB_ENV -Value "TEMPLATE_CLANG_CL=$llvm\clang-cl.exe"
+      - uses: ./.github/actions/setup-clang-cl-23
 
       - name: Configure and build (host only, tests run on Linux)
         shell: pwsh
@@ -122,89 +81,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-extension-l4d2:
-    runs-on: windows-2022
+    name: Windows L4D2 extension build
     needs: linux
-    steps:
-      - uses: actions/checkout@v4
+    uses: ./.github/workflows/build-windows-extension.yml
 
-      - name: Checkout pinned SourceMod SDK (L4D2 / SM 1.12)
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/sourcemod
-          ref: f1a653c8551bf9d25c604024959cae2bcc05658a
-          path: .sdk/sourcemod
-
-      - name: Checkout pinned SourcePawn headers
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/sourcepawn
-          ref: 11b22edb634b9764d19fd28699e03289cfd18520
-          path: .sdk/sourcepawn
-
-      - name: Checkout pinned AMTL headers
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/amtl
-          ref: 2d3b1a3378a3728637f26660c9ffc2df3189cf62
-          path: .sdk/amtl
-
-      - name: Checkout pinned HL2SDK L4D2 (Windows import libs)
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/hl2sdk
-          ref: ee978cde412bb8720453f1f89e5748ec1449a4b3
-          path: .sdk/hl2sdk
-
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x86
-
-      - name: Install pinned LLVM 23 clang-cl
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          $version = '23.1.7'
-          $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
-          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi
-          $process = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
-          if ($process.ExitCode -notin @(0, 3010)) {
-            throw "LLVM install failed with exit code $($process.ExitCode)"
-          }
-          $llvm = 'C:\Program Files\LLVM\bin'
-          $versionOutput = (& "$llvm\clang-cl.exe" --version | Select-Object -First 1)
-          Write-Host $versionOutput
-          if ($versionOutput -notmatch '23\.') {
-            throw "Expected LLVM 23 clang-cl, got: $versionOutput"
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $llvm
-          Add-Content -Path $env:GITHUB_ENV -Value "TEMPLATE_CLANG_CL=$llvm\clang-cl.exe"
-
-      - name: Assemble SDK layout and verify Windows import libs
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path .sdk/sourcemod/sourcepawn, .sdk/sourcemod/public/amtl | Out-Null
-          Copy-Item -Recurse -Force .sdk/sourcepawn/* .sdk/sourcemod/sourcepawn/
-          Copy-Item -Recurse -Force .sdk/amtl/* .sdk/sourcemod/public/amtl/
-          foreach ($lib in @('tier0.lib', 'tier1.lib', 'vstdlib.lib', 'mathlib.lib')) {
-            if (-not (Test-Path ".sdk/hl2sdk/lib/public/$lib")) {
-              throw "missing HL2SDK Windows import library: $lib"
-            }
-          }
-
-      - name: Configure and build Windows L4D2 32-bit extension
-        shell: pwsh
-        env:
-          SM_SDK_DIR: ${{ github.workspace }}\.sdk\sourcemod
-          HL2SDK_DIR: ${{ github.workspace }}\.sdk\hl2sdk
-        run: |
-          cmake --preset windows-l4d2-32
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build --preset windows-l4d2-32 --target template_ext -j 2
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $dll = Get-ChildItem build/windows-l4d2-32 -Filter 'template.ext.2.l4d2.dll' -Recurse | Select-Object -First 1
-          if (-not $dll) { throw 'Windows extension DLL was not produced' }
-          $autoload = Join-Path $dll.DirectoryName 'template.autoload'
-          if (-not (Test-Path $autoload)) { throw 'template.autoload was not produced' }
-          Get-Item $dll.FullName, $autoload | Select-Object FullName, Length
+  package:
+    name: Package extension artifacts
+    needs: [extension-linux, windows-extension-l4d2]
+    uses: ./.github/workflows/package-extensions.yml
