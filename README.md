@@ -116,11 +116,21 @@ cmake --build build/linux-release --target verify
 `check_all` runs `ctest`, the ISA audit, Z3 (`verify`, when `z3` is importable),
 and extension ABI/GLIBC/package checks when the extension target exists.
 
-### Windows host-only (CI-verified)
+### Windows (functional build in CI)
 
-Windows support currently covers **host tests only** (`TEMPLATE_BUILD_EXTENSION=OFF`);
-the `.dll` extension target is not implemented yet. Use a native Windows VM/runner
-(GitHub `windows-2022` in CI, run `51926331255` green), not a Windows container:
+Windows CI runs the full Linux test matrix first, then uses native
+`windows-2022` runners **only for builds** (no Windows test execution).
+Windows build paths:
+
+- host tests/bench target compile: `TEMPLATE_BUILD_EXTENSION=OFF` (`windows-host-release`);
+- 32-bit L4D2 extension: `windows-l4d2-32` (clang-cl i686, static MSVC CRT `/MT`,
+  pinned SourceMod 1.12 + HL2SDK L4D2 Windows import libs); produces
+  `template.ext.2.l4d2.dll` + `template.autoload`.
+
+The Windows extension build is functional-only so far: no Windows ABI/PE gate,
+no `EngineBinding`, no hook SDK and no 64-bit CS2 Windows yet. Linux remains the
+owner of tests and ABI/security gates. Use a native Windows runner, not a
+Windows container:
 
 1. load the Visual Studio developer environment (`vcvarsall`/`msvc-dev-cmd`);
 2. install LLVM 23 and make `clang-cl` available (`TEMPLATE_CLANG_CL` can point to it);
@@ -129,12 +139,14 @@ the `.dll` extension target is not implemented yet. Use a native Windows VM/runn
 ```powershell
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
-ctest --preset windows-host-release
+
+# functional L4D2 32-bit extension build (set SM_SDK_DIR/HL2SDK_DIR first)
+cmake --preset windows-l4d2-32
+cmake --build --preset windows-l4d2-32 --target template_ext
 ```
 
-The preset uses `cmake/toolchains/clang-cl-strict.cmake`; missing clang-cl 23 or
-required strict warning flags fail configure. `TEMPLATE_BUILD_EXTENSION=ON` on
-Windows is rejected with a clear message.
+The presets use `cmake/toolchains/clang-cl-strict.cmake`; missing clang-cl 23 or
+required strict warning flags fail configure.
 
 ## API fool-proofing
 

@@ -71,6 +71,7 @@ native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**�
 | `extension-l4d2-32` / `extension-cs2-64` | 扩展链路（SDK 路径来自环境变量 `SM_SDK_DIR`/`HL2SDK_DIR`/`MMSOURCE_DIR`） |
 | `extension-cs2-64-binding` | 64 位扩展 + EngineBinding |
 | `windows-host-release` | Windows host-only（clang-cl 23 + Ninja） |
+| `windows-l4d2-32` | Windows L4D2 32 位功能构建（clang-cl i686 + `/MT` + HL2SDK Windows libs） |
 
 ```bash
 cmake --preset linux-release
@@ -104,28 +105,33 @@ cmake --build build/linux-release --target check_all -j
   已注册为 CTest `third_party_manifest`；
 - `verify` 只在 Python3 可导入 `z3` 时注册；缺 Z3 时配置阶段给出提示。
 
-## Windows 当前边界（host-only）
+## Windows 当前边界（功能构建）
 
-Windows 现在支持 **host-only** 构建与测试（native Windows VM/runner，如
-GitHub Actions `windows-2022`），使用：
+CI 的作业顺序是 **Linux 测试矩阵先跑，成功后 Windows 才并行构建**；Windows
+runner 只做编译/链接（不跑测试），主要功能测试留在 Linux：
 
 ```powershell
 # 在 VS 开发者环境（vcvarsall / msvc-dev-cmd）中，PATH 提供 LLVM 23 clang-cl
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
-ctest --preset windows-host-release
+
+# Windows L4D2 32 位扩展（需要 SM_SDK_DIR / HL2SDK_DIR 指向 SourceMod 1.12 + L4D2 SDK）
+cmake --preset windows-l4d2-32
+cmake --build --preset windows-l4d2-32 --target template_ext
 ```
 
 - 工具链文件：`cmake/toolchains/clang-cl-strict.cmake`；
-- 已在 GitHub Actions 原生 `windows-2022` runner 首次验证通过
-  （CI run `51926331255`：`windows-host` 成功，clang-cl 23.1.7 + VS Build Tools/Windows SDK）；
-- 只支持 `TEMPLATE_ARCH=native`；`TEMPLATE_BUILD_EXTENSION=ON` 会在 Windows
-  配置阶段明确失败；
+- GitHub Actions 原生 `windows-2022` runner：`windows-host`（仅构建）与
+  `windows-extension-l4d2`（功能构建 `.dll` + `.autoload`）；
+  `windows-l4d2-32` 使用 clang-cl i686、`/MT` 静态 CRT、pinned SourceMod 1.12
+  (`f1a653c`) + HL2SDK L4D2 (`ee978cd`) 的 `lib/public/*.lib`；
+- Windows 扩展目前只支持 32 位 L4D2（`TEMPLATE_ARCH=32`）；64 位 CS2 Windows、
+  `EngineBinding`、hook SDK 尚未支持；host-only 仍要求 `TEMPLATE_ARCH=native`；
 - Windows 上 `TEMPLATE_SANITIZE` 尚未支持，传入会明确失败；
 - ELF-only 的 `build_info_tests` 与 `check_isa`/扩展 ABI 检查在 Windows 不构建；
 - 不依赖 Windows 容器；GitHub Windows runner 是原生 Windows VM。
-- **Windows `.dll` 扩展目标尚未实现**，仍需 Windows SourceMod/HL2SDK
-  导入库、PE/COFF 校验与真实 srcds 加载验收；不要把 host-only 通过当成扩展支持。
+- 目前是功能构建，不做 Windows PE/CRT/导出 ABI 门禁；也没有真实 Windows
+  `srcds` 加载验收。不要把构建成功当成已可加载。
 
 ## 各门禁在哪里跑
 
@@ -142,8 +148,8 @@ ctest --preset windows-host-release
 | host `ctest` / sanitizer | ✅ |
 | third_party manifest gate | ✅ |
 | 扩展 ABI / GLIBC / SDK 符号 | ✅ |
-| Windows host-only（clang-cl 23） | ✅ 原生 `windows-2022` runner（CI run `51926331255`） |
-| Windows `.dll` 扩展 | ❌ 尚未实现 |
+| Windows 编译（host + L4D2 32 位 `.dll`） | ✅ 原生 `windows-2022` runner 仅构建（Linux 先跑测试） |
+| Windows 运行测试 / PE ABI 门禁 / srcds 加载 | ❌ 未在 Windows 执行（主要测试在 Linux） |
 | 真实 srcds 加载 | 发布前手动 |
 
 ## 约定与边界

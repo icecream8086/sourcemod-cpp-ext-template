@@ -34,10 +34,13 @@ for p in linux-32 linux-sanitize linux-sanitize-32 linux-lifetime-full linux-noa
   cmake --preset "$p" && cmake --build --preset "$p" -j && ctest --preset "$p"
 done
 
-# Windows host-only：在原生 Windows VM/runner（VS 开发者环境 + LLVM 23 clang-cl）
+# Windows 仅构建（原生 Windows runner；CI 中 Linux 测试先通过后才运行）
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
-ctest --preset windows-host-release
+
+# Windows L4D2 32 位功能构建（需 SourceMod 1.12 + HL2SDK L4D2，导出 DLL + autoload）
+cmake --preset windows-l4d2-32
+cmake --build --preset windows-l4d2-32 --target template_ext
 
 python3 -m pip install z3-solver
 cmake --build build/linux-release --target verify
@@ -160,7 +163,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `ctest` 通过（含 `template_module_boundaries`、`template_architecture_self_test`、
       `third_party_manifest`、`scope_exit` 与 `worker_pool`；共 14 项）
 - [ ] `cmake --build build/linux-release --target check_all -j` 通过
-- [ ] Windows host-only 改动时 `windows-host-release` 在原生 Windows runner 通过
+- [ ] Windows 只做构建、主要功能测试在 Linux；Windows 改动时 `windows-host-release` 与 `windows-l4d2-32` 在原生 Windows runner 构建通过
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build/linux-release --target verify` 通过（L1–L4）
