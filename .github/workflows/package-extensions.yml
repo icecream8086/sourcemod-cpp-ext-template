@@ -51,7 +51,9 @@ jobs:
           tar -czf dist/packages/template-linux-cs2-64.tar.gz -C staging/linux .
           (cd staging/windows && python3 -m zipfile -c \
             ../../dist/packages/template-windows-l4d2-32.zip .)
-          (cd dist/packages && sha256sum *.tar.gz *.zip > SHA256SUMS)
+          (cd dist/packages && sha256sum \
+            ./template-linux-cs2-64.tar.gz \
+            ./template-windows-l4d2-32.zip > SHA256SUMS)
           cat dist/packages/SHA256SUMS
           find dist/packages -type f -printf '%s %p\n'
 

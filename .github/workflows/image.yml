@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   publish-dev-image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:
@@ -34,10 +34,12 @@ jobs:
           else
             tag="${GITHUB_REF_NAME}"
           fi
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "hash_ref=${IMAGE}:${hash}" >> "$GITHUB_OUTPUT"
-          echo "tag_ref=${IMAGE}:${tag}" >> "$GITHUB_OUTPUT"
+          {
+            echo "hash=$hash"
+            echo "tag=$tag"
+            echo "hash_ref=${IMAGE}:${hash}"
+            echo "tag_ref=${IMAGE}:${tag}"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -81,6 +83,8 @@ jobs:
 
       - name: Summary
         run: |
-          echo "image: \`${{ steps.meta.outputs.tag_ref }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "content: \`${{ steps.meta.outputs.hash_ref }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "existed: \`${{ steps.check.outputs.exists }}\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "image: \`${{ steps.meta.outputs.tag_ref }}\`"
+            echo "content: \`${{ steps.meta.outputs.hash_ref }}\`"
+            echo "existed: \`${{ steps.check.outputs.exists }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
