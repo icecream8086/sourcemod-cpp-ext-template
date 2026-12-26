@@ -19,6 +19,17 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+
+      - name: Reject committed .smx build artifacts
+        shell: bash
+        run: |
+          tracked=$(git ls-files '*.smx')
+          if [ -n "$tracked" ]; then
+            echo "::error::Committed .smx files are build artifacts; publish them through Actions artifacts/releases instead:"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
+
       - uses: raven-actions/actionlint@v2
 
   linux:
@@ -56,6 +67,15 @@ jobs:
     name: Linux extension bundle
     needs: linux
     uses: ./.github/workflows/build-linux-extension.yml
+
+  plugin:
+    name: Pure SMX plugin build
+    uses: ./.github/workflows/build-smx.yml
+
+  plugin-package:
+    name: Package pure SMX plugin
+    needs: plugin
+    uses: ./.github/workflows/package-smx.yml
 
   windows-host:
     name: Windows host-only build

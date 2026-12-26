@@ -1,0 +1,65 @@
+name: Package SMX plugin
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        type: string
+        required: false
+        default: template-plugin-hello
+      output-name:
+        type: string
+        required: false
+        default: hello.smx
+      package-name:
+        type: string
+        required: false
+        default: template-plugin-hello.zip
+      package-artifact:
+        type: string
+        required: false
+        default: template-plugin-package
+    outputs:
+      artifact:
+        description: Uploaded packaged SMX artifact name
+        value: ${{ jobs.package.outputs.artifact }}
+
+jobs:
+  package:
+    name: Assemble SMX plugin package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record package metadata
+        id: meta
+        shell: bash
+        run: echo "artifact=${{ inputs.package-artifact }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: artifacts/plugin
+
+      - name: Create SMX package and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf staging dist/packages
+          mkdir -p staging/addons/sourcemod/plugins dist/packages
+          cp "artifacts/plugin/${{ inputs.output-name }}" \
+             staging/addons/sourcemod/plugins/
+          cp README.md LICENSE staging/
+          (cd staging && python3 -m zipfile -c \
+            "../dist/packages/${{ inputs.package-name }}" .)
+          (cd dist/packages && sha256sum "./${{ inputs.package-name }}" > SHA256SUMS)
+          cat dist/packages/SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.package-artifact }}
+          path: dist/packages
+          if-no-files-found: error

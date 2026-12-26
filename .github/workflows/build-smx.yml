@@ -1,0 +1,49 @@
+name: Build pure SMX plugin
+
+on:
+  workflow_call:
+    inputs:
+      plugin-source:
+        type: string
+        required: false
+        default: plugins/hello.sp
+      output-name:
+        type: string
+        required: false
+        default: hello.smx
+      artifact-name:
+        type: string
+        required: false
+        default: template-plugin-hello
+    outputs:
+      artifact:
+        description: Uploaded SMX artifact name
+        value: ${{ jobs.build.outputs.artifact }}
+
+jobs:
+  build:
+    name: Pure SMX build (Linux, portable bytecode)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record artifact metadata
+        id: meta
+        shell: bash
+        run: echo "artifact=${{ inputs.artifact-name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build SourcePawn plugin with pinned spcomp64
+        shell: bash
+        run: |
+          bash scripts/build-smx.sh \
+            "${{ inputs.plugin-source }}" \
+            "dist/plugins/${{ inputs.output-name }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: dist/plugins/${{ inputs.output-name }}
+          if-no-files-found: error

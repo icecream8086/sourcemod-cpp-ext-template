@@ -142,6 +142,24 @@ filenames, package names and artifact names as inputs, and expose artifact
 outputs; the defaults are the template names. `release.yml` accepts
 `workflow_dispatch` inputs `tag`, `draft` and `prerelease`.
 
+### Pure `.smx` plugin pipeline (optional, no committed binaries)
+
+`plugins/hello.sp` is a minimal pure SourcePawn example. Build it locally with
+`bash scripts/build-smx.sh plugins/hello.sp dist/plugins/hello.smx`; see
+[`docs/SPCOMP-PLUGIN.md`](docs/SPCOMP-PLUGIN.md). The `.smx` bytecode is
+platform-independent, so CI uses one Linux `spcomp64` build:
+
+- `.github/workflows/build-smx.yml` uploads `template-plugin-hello` artifact;
+- `.github/workflows/package-smx.yml` uploads `template-plugin-package` with
+  `addons/sourcemod/plugins/hello.smx`, README/LICENSE and `SHA256SUMS`;
+- `ci.yml` has independent `plugin` / `plugin-package` jobs; `release.yml`
+  publishes the plugin package alongside extension packages;
+- `.gitignore` excludes `*.smx`/`dist/`, and the `workflows` CI job rejects
+  tracked `.smx` files.
+
+The CI is modular: remove plugin jobs/workflows for an extension-only project,
+or remove extension jobs/workflows for a pure-plugin project.
+
 ### Windows (functional build in CI)
 
 Windows CI runs the full Linux test matrix first, then uses native

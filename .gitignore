@@ -1,5 +1,8 @@
 build*/
+dist/
 *.so
+*.dll
+*.smx
 *.o
 *.a
 compile_commands.json
