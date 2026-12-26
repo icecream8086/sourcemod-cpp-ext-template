@@ -92,7 +92,13 @@ def ensure_compiler(data: dict) -> tuple[Path, Path]:
         archive = Path(handle.name)
     try:
         print(f"== downloading pinned SourceMod compiler: {url}")
-        urllib.request.urlretrieve(url, archive)
+        # SourceMod's CDN rejects Python's default urllib user agent (403);
+        # use a curl-compatible request header just like the old bash script.
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "curl/8.5.0", "Accept": "*/*"}
+        )
+        with urllib.request.urlopen(request) as response, archive.open("wb") as output:
+            shutil.copyfileobj(response, output)
         actual = sha256_file(archive)
         if actual != expected:
             fail(f"compiler archive checksum mismatch: expected {expected}, got {actual}")
