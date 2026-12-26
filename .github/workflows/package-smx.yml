@@ -3,63 +3,64 @@ name: Package SMX plugin
 on:
   workflow_call:
     inputs:
-      artifact-name:
+      plugin-dir:
         type: string
         required: false
-        default: template-plugin-hello
-      output-name:
-        type: string
-        required: false
-        default: hello.smx
-      package-name:
-        type: string
-        required: false
-        default: template-plugin-hello.zip
-      package-artifact:
-        type: string
-        required: false
-        default: template-plugin-package
+        default: plugins/hello
     outputs:
       artifact:
-        description: Uploaded packaged SMX artifact name
+        description: Uploaded packaged SMX artifact name from plugin manifest
         value: ${{ jobs.package.outputs.artifact }}
+      package_file:
+        description: Zip filename from plugin manifest
+        value: ${{ jobs.meta.outputs.package_file }}
 
 jobs:
-  package:
-    name: Assemble SMX plugin package
+  meta:
+    name: Read plugin manifest
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      smx: ${{ steps.meta.outputs.smx }}
+      artifact: ${{ steps.meta.outputs.artifact }}
+      package_artifact: ${{ steps.meta.outputs.package_artifact }}
+      package_file: ${{ steps.meta.outputs.package_file }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Describe plugin
+        id: meta
+        shell: bash
+        run: |
+          python3 scripts/smx_tool.py describe "${{ inputs.plugin-dir }}" \
+            >> "$GITHUB_OUTPUT"
+
+  package:
+    name: Assemble manifest-layout SMX package
+    runs-on: ubuntu-24.04
+    needs: meta
     timeout-minutes: 10
     outputs:
-      artifact: ${{ steps.meta.outputs.artifact }}
+      artifact: ${{ needs.meta.outputs.package_artifact }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Record package metadata
-        id: meta
-        shell: bash
-        run: echo "artifact=${{ inputs.package-artifact }}" >> "$GITHUB_OUTPUT"
-
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.artifact-name }}
+          name: ${{ needs.meta.outputs.artifact }}
           path: artifacts/plugin
 
-      - name: Create SMX package and checksum
+      - name: Create SMX package from plugin.json layout
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf staging dist/packages
-          mkdir -p staging/addons/sourcemod/plugins dist/packages
-          cp "artifacts/plugin/${{ inputs.output-name }}" \
-             staging/addons/sourcemod/plugins/
-          cp README.md LICENSE staging/
-          (cd staging && python3 -m zipfile -c \
-            "../dist/packages/${{ inputs.package-name }}" .)
-          (cd dist/packages && sha256sum "./${{ inputs.package-name }}" > SHA256SUMS)
-          cat dist/packages/SHA256SUMS
+          rm -rf dist/packages
+          python3 scripts/smx_tool.py package "${{ inputs.plugin-dir }}" \
+            "artifacts/plugin/${{ needs.meta.outputs.smx }}" \
+            --output-dir dist/packages
+          ls -l dist/packages
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.package-artifact }}
+          name: ${{ needs.meta.outputs.package_artifact }}
           path: dist/packages
           if-no-files-found: error

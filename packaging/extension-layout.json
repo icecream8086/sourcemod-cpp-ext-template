@@ -1,0 +1,12 @@
+{
+  "linux": {
+    "game_root": "csgo",
+    "readme": "packaging/readme.txt",
+    "files": {}
+  },
+  "windows": {
+    "game_root": "left4dead2",
+    "readme": "packaging/readme.txt",
+    "files": {}
+  }
+}

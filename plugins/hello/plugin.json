@@ -1,0 +1,21 @@
+{
+  "id": "hello",
+  "name": "Template Hello Plugin",
+  "version": "1.0.0",
+  "source": "hello.sp",
+  "smx": "hello.smx",
+  "artifact": "template-plugin-hello",
+  "compiler": {
+    "archive_url": "https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7268-linux.tar.gz",
+    "archive_sha256": "cddbf9f07df9d25d11359ea81694c3b823e9a83d67bbbb3270fb40bfcf43d9ff"
+  },
+  "package": {
+    "artifact": "template-plugin-package",
+    "name": "template-plugin-hello",
+    "smx_destination": "install/addons/sourcemod/plugins/hello.smx",
+    "files": {
+      "readme.txt": "readme.txt",
+      "hello.sp": "install/addons/sourcemod/scripting/hello.sp"
+    }
+  }
+}

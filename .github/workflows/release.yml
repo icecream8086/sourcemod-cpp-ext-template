@@ -69,7 +69,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: template-plugin-package
+          name: ${{ needs.plugin-package.outputs.artifact }}
           path: release-assets/plugin
 
       - name: Verify package checksums
@@ -88,4 +88,4 @@ jobs:
           files: |
             release-assets/template-linux-cs2-64.tar.gz
             release-assets/template-windows-l4d2-32.zip
-            release-assets/plugin/template-plugin-hello.zip
+            release-assets/plugin/${{ needs.plugin-package.outputs.package_file }}
