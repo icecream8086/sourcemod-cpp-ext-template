@@ -1,3 +1,9 @@
+// SafetyHook's bundled expected.hpp defines tl::expected; keep it first if a
+// future binding also pulls in template_ext/result.h.
+#if defined(TEMPLATE_EXT_HOOK_SDK)
+#include <safetyhook.hpp>
+#endif
+
 #include "sourcemod_engine_binding.h"
 
 #include "template_ext/ignore_exception.h"

@@ -29,6 +29,7 @@ PROTECTED_TARGETS = {"template_contracts", "template_base"}
 CONCRETE_ADAPTER_TARGETS = {
     "template_async_log",
     "template_binding",
+    "template_hook_sdk",
     "template_platform",
     "template_ext",
 }
@@ -102,7 +103,8 @@ RAW_THREAD_ALLOWED = ("src/platform/",)
 ENGINE_INCLUDE = re.compile(
     r"^(?:icvar\.h|IGameConfigs\.h|IPlayerHelpers\.h|ITimerSystem\.h|"
     r"IMemoryUtils\.h|ISourceMod\.h|IShareSys\.h|IExtensionSys\.h|"
-    r"tier[01]/|engine/|vstdlib/|eiface\.h)$"
+    r"tier[01]/|engine/|vstdlib/|eiface\.h|safetyhook\.hpp|safetyhook/.*|"
+    r"Zydis\.h)$"
 )
 ENGINE_SYMBOL = re.compile(
     r"\b(?:g_pCVar|ICvar|IConVar|ConVar|playerhelpers|gameconfs|"
@@ -214,7 +216,13 @@ def check_target_links(cmake_text: str) -> list[str]:
 
     # The binding may only depend on the contracts port.
     if "template_binding" in libraries:
-        allowed_links = {"PUBLIC", "PRIVATE", "INTERFACE", "template_contracts"}
+        allowed_links = {
+            "PUBLIC",
+            "PRIVATE",
+            "INTERFACE",
+            "template_contracts",
+            "template_hook_sdk",
+        }
         for linked in sorted(links.get("template_binding", set()) - allowed_links):
             violations.append(
                 f"CMake: template_binding may only link template_contracts, got {linked}"

@@ -47,7 +47,8 @@ cmake --build build-strict -j && ctest --test-dir build-strict --output-on-failu
 ```
 
 Lifetime safety（固定 Clang 23 + `-Wlifetime-safety`；wrapper 不支持就直接失败，
-不再静默跳过；约定与边界见 `docs/TOOLCHAIN-MATRIX.md`）：
+不再静默跳过；完整启用 LLVM 23 能力见 `docs/LLVM23-PLAYBOOK.md`，约定与边界见
+`docs/TOOLCHAIN-MATRIX.md`）：
 
 ```bash
 bash scripts/check-lifetime.sh
@@ -112,6 +113,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
    `src/extension` 只保留 `SDK_OnLoad`/native 胶水和组合根构造，不得直接碰引擎全局。
    `Status().verified == false` 或 capability 为 false 时必须 fail-closed。
    `src/binding/build_info.h` 是私有低层辅助，业务不得直接 include。
+   需要 SafetyHook/Zydis 时用 `scripts/build-hook-sdk-image.sh` 构建可选的
+   `localhost/sm-cpp-hook-sdk:23` wheel 层，并传 `-DTEMPLATE_EXT_HOOK_SDK=ON`；
+   不要手搓指令重定位器，也不要把脚本/二进制从镜像漏进业务 include 路径。
 9. SDK/engine 回调边界捕获异常并调用 `IgnoreCaughtException()`（不是空 catch）；
    回调不得让异常穿进 SourceMod/引擎/worker 线程。
 

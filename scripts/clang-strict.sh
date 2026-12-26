@@ -21,12 +21,25 @@ FLAGS=(-std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow
        -Warray-bounds -Warray-bounds-pointer-arithmetic
        -Wconditional-uninitialized
        -D_GLIBCXX_ASSERTIONS -fstack-protector-strong
+       -fstack-clash-protection -fcf-protection=full
        -fstrict-flex-arrays=3
+       -Wfunction-effects
        -Werror)
 # The template's own sources are span-safe; opt in explicitly for modules that
-# still contain legacy C arrays/pointer arithmetic.
+# still contain legacy C arrays/pointer arithmetic. CMake enables this per
+# source file (template_bounds_enforced), so CMake users usually do not need
+# this environment variable; standalone wrapper users can set it.
 if [ "${STRICT_UNSAFE_BUFFER:-0}" = "1" ]; then
-    FLAGS+=(-Wunsafe-buffer-usage)
+    FLAGS+=(-Wunsafe-buffer-usage
+           -Wunsafe-buffer-usage-in-container
+           -Wunsafe-buffer-usage-in-libc-call)
+fi
+# Optional stack-init hardening for standalone wrapper users: pattern|zero.
+if [ -n "${STRICT_AUTO_VAR_INIT:-}" ]; then
+    case "${STRICT_AUTO_VAR_INIT}" in
+        pattern|zero) FLAGS+=("-ftrivial-auto-var-init=${STRICT_AUTO_VAR_INIT}") ;;
+        *) echo "clang-strict: STRICT_AUTO_VAR_INIT must be pattern or zero" >&2; exit 1 ;;
+    esac
 fi
 if [ "${STRICT_NO_WERROR:-0}" = "1" ]; then
     FILTERED=()

@@ -40,8 +40,10 @@ tests/                    host-side tests + destructive smoke tests (hand-rolled
 bench/                    nanobench benchmark
 third_party/              vendored header-only wheels
 containers/dev/           standard development image (Clang 23 + 32-bit + sanitizers)
+containers/hooks/         optional SafetyHook/Zydis wheel layer (reference-image sourced)
 docs/ARCHITECTURE.md      kernel-style modules, ports, adapters, composition root
 docs/ENGINE-SAFETY.md     EngineBinding port + binding-only engine interaction + RAII
+docs/LLVM23-PLAYBOOK.md   full Clang 23 safety feature guide: annotations, flags, negative examples
 docs/ASYNC-LOGGING.md     bounded worker-thread logging rules
 docs/ISA.md               ISA/ABI rules
 docs/ABI.md               extension ABI/load gate
@@ -157,6 +159,14 @@ synchronous sink and defeats the queue.
 Callbacks and references captured by long-lived objects are annotated; tests
 compile with Clang `-Wfunction-effects`.
 
+The default strict profile already enables lifetime safety, function-effects,
+stack-clash/CET, stack protector and per-source `-Wunsafe-buffer-usage`; host
+ASan/UBSan now uses `-fno-sanitize-recover=all`, Release non-sanitizer gets
+`_FORTIFY_SOURCE=3`, and `-DTEMPLATE_LIFETIME_FULL=ON` opts into Clang 23's
+lifetime inference + TU analysis. The full guided tour, real diagnostics and
+what not to enable on a release extension are in
+[`docs/LLVM23-PLAYBOOK.md`](docs/LLVM23-PLAYBOOK.md).
+
 For rollback and cleanup:
 
 ```cpp
@@ -179,6 +189,13 @@ with `-DTEMPLATE_EXT_ENGINE_BINDING=ON` (it installs a SourceMod
 `verified=false` with a reason when unavailable). It has no inline hooks or
 hand-written offsets; the private `src/binding/build_info.h` build-id helper is
 not part of the business include path. See `docs/ENGINE-SAFETY.md`.
+
+The third-party hook wheel (SafetyHook + Zydis, the same libraries used by
+`sourcemod-lobby-guard`) is an optional image layer:
+`sudo -n -u smdev bash scripts/build-hook-sdk-image.sh` builds
+`localhost/sm-cpp-hook-sdk:23` offline from the reference image's SourceMod SDK
+sources, then `-DTEMPLATE_EXT_HOOK_SDK=ON` links it only into
+`template_binding` (C++23 binding TU). See `containers/hooks/README.md`.
 
 ## Build the extension
 

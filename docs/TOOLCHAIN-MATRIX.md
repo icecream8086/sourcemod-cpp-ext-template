@@ -4,6 +4,10 @@
 safety + `-Wunsafe-buffer-usage`）；发布二进制仍用 Debian 12 的静态 libstdc++
 构建，两者是同一份源码。
 
+完整的 LLVM 23 能力清单、注解案例、负例诊断、`TEMPLATE_LIFETIME_FULL`、
+sanitizer/加固 flag 与“不要盲开”的边界见
+[`LLVM23-PLAYBOOK.md`](LLVM23-PLAYBOOK.md)。
+
 ## 版本
 
 | 用途 | 编译器 | GLIBC 上限 |
@@ -16,7 +20,15 @@ safety + `-Wunsafe-buffer-usage`）；发布二进制仍用 Debian 12 的静态 
 - lifetime 检查固定为 `-Wlifetime-safety`；
 - strict wrapper 会先探测 `-Wlifetime-safety`，不支持就**直接失败**，
   不再静默跳过；
-- 项目源码与 tests 开 `-Wunsafe-buffer-usage`，`-Werror` 全开；
+- strict wrapper 默认带 `-Wfunction-effects`、`-fstack-clash-protection`、
+  `-fcf-protection=full`、`-fstack-protector-strong`、`-fstrict-flex-arrays=3`；
+- 项目源码与 tests 逐源文件开 `-Wunsafe-buffer-usage`（`template_bounds_enforced`），
+  `-Werror` 全开；唯一 SourcePawn `params` 原始读取在 `extension.cpp` 用窄 pragma
+  记录；
+- `TEMPLATE_SANITIZE=address,undefined` 现在自动加 `-fno-sanitize-recover=all`；
+  Release 非 sanitizer 加 `_FORTIFY_SOURCE=3`；
+- `TEMPLATE_LIFETIME_FULL=ON` 可选启用 Clang 23 的实验性 lifetime inference +
+  TU-end analysis（默认关，已在本模板 host/64 位扩展验证通过）；
 - **GCC 不受支持**：配置阶段只告警，且没有 lifetime/bounds 检查；
   门禁与发布一律用 `clang++-strict`；
 - 发布镜像的编译器可以更老，但 lifetime/bounds 门禁必须在 Clang 23 上通过。
@@ -52,6 +64,9 @@ native/`-m32`）+ CMake/Ninja/ccache + z3 + qemu-user；**不内置游戏 SDK**�
 | `-Wdangling -Warray-bounds -Wconditional-uninitialized` | ✅ |
 | lifetime safety（`-Wlifetime-safety`） | ✅ |
 | `-Wunsafe-buffer-usage`（项目源码/tests） | ✅ |
+| `-Wfunction-effects`（strict wrapper + CMake 项目 target） | ✅ |
+| `-fstack-clash-protection` / `-fcf-protection=full` / Fortify3 | ✅ |
+| lifetime inference + TU analysis（`TEMPLATE_LIFETIME_FULL=ON`） | ✅ 可选 |
 | host `ctest` / sanitizer | ✅ |
 | 扩展 ABI / GLIBC / SDK 符号 | ✅ |
 | 真实 srcds 加载 | 发布前手动 |
