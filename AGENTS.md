@@ -128,6 +128,11 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 架构门禁已注册进 CTest：`template_module_boundaries` 与
 `template_architecture_self_test`；`ctest` 必须全过。
 
+GitHub Actions：`ci.yml` 用 actionlint 后先跑 Linux 测试，成功后运行可复用的
+Linux/Windows 仅构建 workflow，再由 `package-extensions.yml` 打包并生成
+SHA256SUMS；`architecture.yml` 跑边界/Z3/clang-tidy；`release.yml` 通过手动
+workflow_dispatch 发布已校验 checksum 的 tag 包（要求 verified commit）。
+
 ## 不允许做的事
 
 1. **不要**加全局 `-mavx2` / `-march=native`（CMake 拦截显式 flag；发行版默认可能仍是 x86-64-v3，发布构建请用目标基线工具链）；

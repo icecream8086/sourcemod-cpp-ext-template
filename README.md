@@ -116,6 +116,27 @@ cmake --build build/linux-release --target verify
 `check_all` runs `ctest`, the ISA audit, Z3 (`verify`, when `z3` is importable),
 and extension ABI/GLIBC/package checks when the extension target exists.
 
+### GitHub Actions (bucket-sync-inspired workflow set)
+
+- `.github/workflows/ci.yml`: `actionlint` → Linux host/ABI tests → reusable
+  Linux extension, Windows host-only and Windows L4D2 32-bit builds (Linux
+  first; Windows builds only) → package extension artifacts;
+- `.github/workflows/architecture.yml`: module boundaries, third-party manifest,
+  Z3 formal checks and clang-tidy (`.clang-tidy` derived from bucket-sync);
+- `.github/workflows/build-linux-extension.yml` /
+  `build-windows-extension.yml`: reusable build workflows that upload extension
+  artifacts (`template-extension-linux-cs2-64` and
+  `template-extension-windows-l4d2-32`);
+- `.github/workflows/package-extensions.yml`: downloads both artifacts, creates
+  `template-linux-cs2-64.tar.gz` and `template-windows-l4d2-32.zip` with
+  `SHA256SUMS`, uploads `template-packages`;
+- `.github/workflows/release.yml`: manual `workflow_dispatch` tag release,
+  requires a GitHub-verified commit, verifies package checksums and publishes
+  the two archives with `softprops/action-gh-release`;
+- `.github/actions/ensure-dev-image` and
+  `.github/actions/setup-clang-cl-23`: shared composite actions for the
+  content-hash dev image and pinned LLVM 23.
+
 ### Windows (functional build in CI)
 
 Windows CI runs the full Linux test matrix first, then uses native
