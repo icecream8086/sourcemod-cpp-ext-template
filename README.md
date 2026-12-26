@@ -116,11 +116,11 @@ cmake --build build/linux-release --target verify
 `check_all` runs `ctest`, the ISA audit, Z3 (`verify`, when `z3` is importable),
 and extension ABI/GLIBC/package checks when the extension target exists.
 
-### Windows host-only (experimental)
+### Windows host-only (CI-verified)
 
 Windows support currently covers **host tests only** (`TEMPLATE_BUILD_EXTENSION=OFF`);
 the `.dll` extension target is not implemented yet. Use a native Windows VM/runner
-(GitHub `windows-2022` in CI), not a Windows container:
+(GitHub `windows-2022` in CI, run `51926331255` green), not a Windows container:
 
 1. load the Visual Studio developer environment (`vcvarsall`/`msvc-dev-cmd`);
 2. install LLVM 23 and make `clang-cl` available (`TEMPLATE_CLANG_CL` can point to it);

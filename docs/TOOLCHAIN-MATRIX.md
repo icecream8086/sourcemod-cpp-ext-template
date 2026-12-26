@@ -117,6 +117,8 @@ ctest --preset windows-host-release
 ```
 
 - 工具链文件：`cmake/toolchains/clang-cl-strict.cmake`；
+- 已在 GitHub Actions 原生 `windows-2022` runner 首次验证通过
+  （CI run `51926331255`：`windows-host` 成功，clang-cl 23.1.7 + VS Build Tools/Windows SDK）；
 - 只支持 `TEMPLATE_ARCH=native`；`TEMPLATE_BUILD_EXTENSION=ON` 会在 Windows
   配置阶段明确失败；
 - Windows 上 `TEMPLATE_SANITIZE` 尚未支持，传入会明确失败；
@@ -140,7 +142,7 @@ ctest --preset windows-host-release
 | host `ctest` / sanitizer | ✅ |
 | third_party manifest gate | ✅ |
 | 扩展 ABI / GLIBC / SDK 符号 | ✅ |
-| Windows host-only（clang-cl 23） | 🧪 CI job 已加入，待原生 `windows-2022` runner 首次通过 |
+| Windows host-only（clang-cl 23） | ✅ 原生 `windows-2022` runner（CI run `51926331255`） |
 | Windows `.dll` 扩展 | ❌ 尚未实现 |
 | 真实 srcds 加载 | 发布前手动 |
 
