@@ -78,6 +78,32 @@ g_Log.Warn("queue drop count increased");
 `Publish(LogEvent{level, message})`；`AsyncLog` 实现该端口，不把 spdlog 暴露给
 业务模块。未启用日志时组合根使用 `template_ext::NullEventSink`。
 
+### 统一事件端口（`EventSink`）
+
+`include/template_ext/event_sink.h` 定义单一诊断事件族：
+
+```cpp
+using Event = std::variant<LogEvent, ProgressEvent, TraceEvent>;
+
+class EventSink
+{
+public:
+    virtual void Publish(const Event &event) noexcept = 0;
+    void Publish(LogEvent &&event) noexcept;   // 兼容重载
+    void Publish(const LogEvent &event);
+};
+```
+
+- 事件载荷按值拥有，sink 可以安全地转发到其他线程；`IngressEvent` 属于同步
+  控制流，刻意不属于 `Event`。
+- `AsyncLog::Publish(const Event&) noexcept` 把 `LogEvent` 原样记录，把
+  `ProgressEvent` 格式化为 `[progress] <operation> <completed>/<total>`，把
+  `TraceEvent` 记录为 Debug 级 `[trace] <name>=<value>`（`detail` 非空时追加）。
+  三类事件共用同一有界队列与级别过滤。
+- `Publish` 在格式化/入队处捕获异常并调用 `IgnoreCaughtException()`，分配失败
+  或队列满时丢弃该事件，不向调用线程传播异常；未启动或已停止时为安全 no-op。
+- 继续通过 `Dropped()` 观察丢弃计数，不要为诊断通道引入阻塞策略。
+
 ## CMake
 
 默认不把日志代码塞进扩展，避免不用日志的扩展也被 `pthread_create`/spdlog 拖累。
@@ -112,6 +138,16 @@ ctest --test-dir build -R async_log --output-on-failure
 4. 不要在 worker 里持有 `CBaseEntity*` / edict 指针；
 5. 日志消息必须是值语义（`string_view` 在调用返回前被复制进队列）；
 6. 队列满时接受丢弃，监控 `Dropped()`，不要改成阻塞策略。
+
+## 平台/ABI 限制
+
+`TEMPLATE_EXT_ASYNC_LOG` 默认 OFF。在 32 位 L4D2 上显式启用会让链接器从
+`template_async_log` 拉入线程与文件 sink 符号（如 `pthread_create`/
+`pthread_join` 及 `stat@GLIBC_2.33`），与 `TEMPLATE_GLIBC_MAX=2.31` 策略冲突，
+因此不是受支持配置。默认 OFF 时 `template_ext` 不链接该适配器，GLIBC 上限
+不受影响。若下游需要在旧 glibc 目标上启用文件日志，必须先解决这些符号版本
+并通过同一组 `check_glibc`/`check_abi`/`check_package` 检查，不能靠调高
+`TEMPLATE_GLIBC_MAX` 绕过门禁；64 位目标可按目标环境显式启用。
 
 ## ABI 提醒
 

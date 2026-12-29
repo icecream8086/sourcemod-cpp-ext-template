@@ -5,6 +5,9 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <variant>
 
 #include <spdlog/async_logger.h>
 #include <spdlog/common.h>
@@ -34,6 +37,42 @@ spdlog::level::level_enum ToSpdlog(LogLevel level)
     }
     return spdlog::level::info;
 }
+
+// "[progress] <operation> <completed>/<total>" with "?" for unknown total.
+std::string FormatProgress(const ProgressEvent &event)
+{
+    std::string line;
+    line.reserve(event.operation.size() + 48);
+    line += "[progress] ";
+    line += event.operation;
+    line += ' ';
+    line += std::to_string(event.completed);
+    line += '/';
+    if (event.total == 0)
+        line += '?';
+    else
+        line += std::to_string(event.total);
+    return line;
+}
+
+// "[trace] <name>=<value> [<detail>]"; the detail suffix is omitted when the
+// detail string is empty.
+std::string FormatTrace(const TraceEvent &event)
+{
+    std::string line;
+    line.reserve(event.name.size() + event.detail.size() + 40);
+    line += "[trace] ";
+    line += event.name;
+    line += '=';
+    line += std::to_string(event.value);
+    if (!event.detail.empty())
+    {
+        line += " [";
+        line += event.detail;
+        line += ']';
+    }
+    return line;
+}
 }
 
 struct AsyncLog::Impl
@@ -55,7 +94,8 @@ Result<void> AsyncLog::Start(const AsyncLogConfig &config)
 {
     if (impl_)
         return Fail(ErrorKind::InvalidArgument, "async log already started");
-    if (config.path.empty())
+    const std::string_view path = config.path.View();
+    if (path.empty())
         return Fail(ErrorKind::InvalidArgument, "async log path is empty");
 
     try
@@ -64,7 +104,7 @@ Result<void> AsyncLog::Start(const AsyncLogConfig &config)
 
         auto pool = std::make_shared<spdlog::details::thread_pool>(queueSize, 1);
         auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(
-            config.path, config.truncate);
+            std::string(path), config.truncate);
         auto logger = std::make_shared<spdlog::async_logger>(
             "template_async_log", sink, pool,
             spdlog::async_overflow_policy::discard_new);
@@ -92,9 +132,17 @@ void AsyncLog::Stop() noexcept
 {
     if (!impl_)
         return;
-    impl_->logger.reset();
-    impl_->pool.reset();
-    impl_.reset();
+    try
+    {
+        impl_->logger.reset();
+        impl_->pool.reset();
+        impl_.reset();
+    }
+    catch (...)
+    {
+        // Stop is noexcept and must stay safe on the unload path.
+        IgnoreCaughtException();
+    }
 }
 
 bool AsyncLog::Ready() const noexcept
@@ -123,9 +171,36 @@ void AsyncLog::Log(LogLevel level, std::string_view message) noexcept
     }
 }
 
-void AsyncLog::Publish(const LogEvent &event) noexcept
+void AsyncLog::Publish(const Event &event) noexcept
 {
-    Log(event.level, event.message);
+    try
+    {
+        std::visit(
+            [this](const auto &payload) {
+                using Payload = std::decay_t<decltype(payload)>;
+                if constexpr (std::is_same_v<Payload, LogEvent>)
+                {
+                    Log(payload.level, payload.message);
+                }
+                else if constexpr (std::is_same_v<Payload, ProgressEvent>)
+                {
+                    const std::string line = FormatProgress(payload);
+                    Log(LogLevel::Info, line);
+                }
+                else
+                {
+                    const std::string line = FormatTrace(payload);
+                    Log(LogLevel::Debug, line);
+                }
+            },
+            event);
+    }
+    catch (...)
+    {
+        // Formatting/allocation failures (bad_alloc) drop only this event and
+        // must never unwind through an engine callback or worker thread.
+        IgnoreCaughtException();
+    }
 }
 
 void AsyncLog::Flush() noexcept

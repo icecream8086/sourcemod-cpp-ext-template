@@ -22,6 +22,15 @@ endif()
 
 project(sourcemod_cpp_ext_template LANGUAGES CXX)
 
+# Static-analysis gates read the Ninja compile database. Presets already set
+# this to ON; keep direct `cmake -S . -B ...` configurations equally
+# analyzable without overriding an explicit user OFF.
+if(NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS
+   OR "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL
+        "Export compile_commands.json for static analysis" FORCE)
+endif()
+
 # The template's selling point is Clang's safety analysis. Make it explicit
 # when the selected compiler does not carry the strict wrapper, instead of
 # silently producing a weaker build.
@@ -55,6 +64,15 @@ include(cmake/TemplatePlatform.cmake)
 include(cmake/TemplateHardening.cmake)
 include(cmake/TemplateChecks.cmake)
 template_initialize_hardening()
+
+# Optional upper interaction/ MVC layer: an example skeleton, not a
+# production library. Default OFF; no production target links it and
+# template_runtime/template_ext never see it unless a downstream consumer opts
+# in explicitly. The test target compiles interaction/example directly, so no
+# interaction library target exists.
+option(TEMPLATE_BUILD_INTERACTION
+    "Build the opt-in interaction-layer example test (default OFF; no production target)"
+    OFF)
 
 # ---------------------------------------------------------------- host code
 find_package(Threads REQUIRED)
@@ -117,6 +135,70 @@ target_link_libraries(template_runtime INTERFACE
     template_base
     template_platform)
 
+# SDK-free hot-path protocol kernel: strong IDs, session/resource generations,
+# handles/epoch, ticketed completions and commit gates. It only depends on the
+# standard library and template_contracts (Result/Error); no SDK, hook, worker
+# pool or logger dependency is allowed here.
+add_library(template_protocol STATIC src/runtime/protocol/protocol.cpp)
+target_link_libraries(template_protocol PUBLIC template_contracts)
+set_target_properties(template_protocol PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+template_bounds_enforced(src/runtime/protocol/protocol.cpp)
+template_warnings(template_protocol)
+
+# SDK-free ingress runtime: capability checks, install transactions, hook
+# tokens and safe-point dispatch. Providers live behind a private seam; it
+# does not include SourceMod/engine/hook headers or create runtime .so files.
+add_library(template_ingress STATIC src/runtime/ingress/ingress_runtime.cpp)
+target_link_libraries(template_ingress PUBLIC template_contracts)
+target_include_directories(template_ingress PRIVATE
+    src/runtime)
+set_target_properties(template_ingress PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+template_bounds_enforced(src/runtime/ingress/ingress_runtime.cpp)
+template_warnings(template_ingress)
+
+# SDK-free core of the zero-hook SourceMod host-callback provider. The
+# SourceMod SDK adapter is compiled only into the optional template_binding
+# target; the provider core itself stays testable on any host.
+add_library(template_ingress_host STATIC
+    src/binding/ingress/host_callback_provider.cpp)
+target_link_libraries(template_ingress_host PUBLIC template_ingress)
+target_include_directories(template_ingress_host PRIVATE
+    src src/runtime)
+set_target_properties(template_ingress_host PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+template_bounds_enforced(src/binding/ingress/host_callback_provider.cpp)
+template_warnings(template_ingress_host)
+
+# SDK-free fixed-column hot world (C++20; six columns, fixed
+# command buffers, per-tick arena, tick-bucket timer pool and observer table).
+# It links only template_contracts + template_protocol and is never linked
+# into template_runtime/template_ext/template_binding/template_l4d2_reference.
+add_library(template_hot STATIC
+    src/hot/world_hot.cpp
+    src/hot/tick_pipeline.cpp
+    src/hot/command_buffer.cpp
+    src/hot/timer_wheel.cpp
+    src/hot/cold/world_hot_create.cpp
+    src/hot/cold/hot_error_format.cpp)
+target_link_libraries(template_hot PUBLIC template_contracts template_protocol)
+target_include_directories(template_hot PRIVATE src/hot)
+set_target_properties(template_hot PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+template_bounds_enforced(
+    src/hot/world_hot.cpp
+    src/hot/tick_pipeline.cpp
+    src/hot/command_buffer.cpp
+    src/hot/timer_wheel.cpp
+    src/hot/cold/world_hot_create.cpp
+    src/hot/cold/hot_error_format.cpp)
+template_warnings(template_hot)
+
 if(TEMPLATE_DISABLE_AVX2)
     target_compile_definitions(template_base PRIVATE TEMPLATE_DISABLE_AVX2=1)
 endif()
@@ -137,6 +219,12 @@ if(BUILD_TESTING)
     add_test(NAME third_party_manifest
         COMMAND Python3::Interpreter
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_third_party.py)
+    # Hook SDK decoupling gate: child configure/build runs use a throwaway
+    # fake SDK in the system temp directory, not this build tree.
+    add_test(NAME hook_sdk_decouple
+        COMMAND Python3::Interpreter
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hook_sdk_decouple.py)
+    set_tests_properties(hook_sdk_decouple PROPERTIES SKIP_RETURN_CODE 77)
 
     # Test-only dependency: GoogleTest/gMock are vendored so offline and
     # `--network none` builds work, and they are never linked into the
@@ -210,11 +298,117 @@ if(BUILD_TESTING)
     template_warnings(worker_pool_tests)
     add_test(NAME worker_pool COMMAND worker_pool_tests)
 
+    # Strong types: compile-time layout / no-default-state
+    # contracts plus StrongId, BuildId, PathType and protocol-view runtime
+    # boundaries. Header-only value types; no new production target.
+    add_executable(strong_type_tests tests/test_strong_types.cpp)
+    target_link_libraries(strong_type_tests PRIVATE
+        template_ingress template_protocol)
+    template_bounds_enforced(tests/test_strong_types.cpp)
+    template_warnings(strong_type_tests)
+    add_test(NAME strong_types COMMAND strong_type_tests)
+
     add_executable(scope_exit_tests tests/test_scope_exit.cpp)
     target_link_libraries(scope_exit_tests PRIVATE template_contracts)
     template_bounds_enforced(tests/test_scope_exit.cpp)
     template_warnings(scope_exit_tests)
     add_test(NAME scope_exit COMMAND scope_exit_tests)
+
+    # Hot-path protocol kernel tests: header-only template exercised by six
+    # TUs covering session/resources, handles/epoch, jobs/tickets, commit
+    # gates and formal-model defect regressions.
+    add_executable(protocol_kernel_tests
+        tests/protocol/test_protocol_main.cpp
+        tests/protocol/test_protocol_session.cpp
+        tests/protocol/test_protocol_handles.cpp
+        tests/protocol/test_protocol_jobs.cpp
+        tests/protocol/test_protocol_commit.cpp
+        tests/protocol/test_protocol_defects.cpp
+        tests/support/alloc_counter.cpp)
+    target_link_libraries(protocol_kernel_tests PRIVATE template_protocol)
+    target_include_directories(protocol_kernel_tests PRIVATE
+        tests/protocol tests/support)
+    template_bounds_enforced(
+        tests/protocol/test_protocol_main.cpp
+        tests/protocol/test_protocol_session.cpp
+        tests/protocol/test_protocol_handles.cpp
+        tests/protocol/test_protocol_jobs.cpp
+        tests/protocol/test_protocol_commit.cpp
+        tests/protocol/test_protocol_defects.cpp
+        tests/support/alloc_counter.cpp)
+    template_warnings(protocol_kernel_tests)
+    add_test(NAME protocol_kernel COMMAND protocol_kernel_tests)
+
+    # Hot world: fixed-column SoA, command double buffer, tick
+    # pipeline, timers/arena/observers and S1/S2 scenarios. template_ingress is
+    # linked only into this test target for the ingress dispatch integration;
+    # template_hot itself never depends on ingress.
+    add_executable(template_hot_tests
+        tests/hot/test_hot_main.cpp
+        tests/hot/test_hot_public_header.cpp
+        tests/hot/test_hot_create_layout.cpp
+        tests/hot/test_hot_tick.cpp
+        tests/hot/test_hot_timers.cpp
+        tests/hot/test_hot_scenarios.cpp
+        tests/support/alloc_counter.cpp)
+    target_link_libraries(template_hot_tests PRIVATE
+        template_hot template_protocol template_ingress)
+    target_include_directories(template_hot_tests PRIVATE
+        tests/hot tests/support src/runtime tests/ingress)
+    template_bounds_enforced(
+        tests/hot/test_hot_main.cpp
+        tests/hot/test_hot_public_header.cpp
+        tests/hot/test_hot_create_layout.cpp
+        tests/hot/test_hot_tick.cpp
+        tests/hot/test_hot_timers.cpp
+        tests/hot/test_hot_scenarios.cpp
+        tests/support/alloc_counter.cpp)
+    template_warnings(template_hot_tests)
+    add_test(NAME hot_world COMMAND template_hot_tests)
+
+    # SDK-free ingress runtime with Synthetic/Fake provider coverage.
+    add_executable(ingress_runtime_tests
+        tests/ingress/test_ingress_runtime.cpp)
+    target_link_libraries(ingress_runtime_tests PRIVATE template_ingress)
+    target_include_directories(ingress_runtime_tests PRIVATE
+        src/runtime tests/ingress)
+    template_bounds_enforced(tests/ingress/test_ingress_runtime.cpp)
+    template_warnings(ingress_runtime_tests)
+    add_test(NAME ingress_runtime COMMAND ingress_runtime_tests)
+
+    # Public ingress header must compile without the private provider seam.
+    add_executable(ingress_public_header_tests
+        tests/ingress/test_public_header.cpp)
+    target_link_libraries(ingress_public_header_tests PRIVATE template_ingress)
+    template_bounds_enforced(tests/ingress/test_public_header.cpp)
+    template_warnings(ingress_public_header_tests)
+    add_test(NAME ingress_public_header COMMAND ingress_public_header_tests)
+
+    # Zero-hook host callback provider core (fake host port, no SourceMod SDK).
+    add_executable(host_callback_provider_tests
+        tests/ingress_host/test_host_callback_provider.cpp)
+    target_link_libraries(host_callback_provider_tests PRIVATE template_ingress_host)
+    target_include_directories(host_callback_provider_tests PRIVATE
+        src src/runtime tests/ingress tests/ingress_host)
+    template_bounds_enforced(tests/ingress_host/test_host_callback_provider.cpp)
+    template_warnings(host_callback_provider_tests)
+    add_test(NAME ingress_host_provider COMMAND host_callback_provider_tests)
+
+    # SDK-free portion of the EngineIngress vertical slice: real
+    # protocol kernel + real IngressRuntime + real HostCallbackProvider with
+    # the SDK-free fake host port. Always built with the host tests; hook-sdk
+    # builds additionally register the full slice with the real typed inline
+    # SafetyHookProvider below (ingress_vertical_slice).
+    add_executable(ingress_vertical_host_tests
+        tests/ingress_vertical/test_vertical_host_part.cpp)
+    target_link_libraries(ingress_vertical_host_tests PRIVATE
+        template_ingress_host template_protocol template_ingress)
+    target_include_directories(ingress_vertical_host_tests PRIVATE
+        include src src/runtime tests/ingress_host tests/ingress_vertical)
+    template_bounds_enforced(
+        tests/ingress_vertical/test_vertical_host_part.cpp)
+    template_warnings(ingress_vertical_host_tests)
+    add_test(NAME ingress_vertical_host COMMAND ingress_vertical_host_tests)
 
     # The build-id helper parses ELF notes and is Linux-only.
     if(UNIX AND NOT APPLE)
@@ -246,6 +440,24 @@ if(BUILD_TESTING)
     endif()
 endif()
 
+# Optional interaction-layer example: tests/interaction compiles the
+# header-only MVC skeleton plus interaction/example/*.cpp directly into a
+# test-only executable. There is deliberately no production STATIC target and
+# no link edge from template_ext/template_runtime/binding.
+if(BUILD_TESTING AND TEMPLATE_BUILD_INTERACTION)
+    add_executable(template_interaction_tests
+        tests/interaction/test_interaction_example.cpp
+        interaction/example/status_example.cpp)
+    target_include_directories(template_interaction_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(template_interaction_tests PRIVATE template_contracts)
+    template_bounds_enforced(
+        tests/interaction/test_interaction_example.cpp
+        interaction/example/status_example.cpp)
+    template_warnings(template_interaction_tests)
+    add_test(NAME interaction_example COMMAND template_interaction_tests)
+endif()
+
 if(TEMPLATE_BUILD_BENCH)
     add_executable(template_bench bench/bench_distance.cpp)
     target_include_directories(template_bench PRIVATE third_party/nanobench)
@@ -254,6 +466,53 @@ if(TEMPLATE_BUILD_BENCH)
     # fires inside the harness.
     template_warnings(template_bench)
     target_compile_options(template_bench PRIVATE -Wno-error)
+endif()
+
+# Hot-path benchmark harness (test/bench-only; default OFF).
+# It is not linked into template_runtime/template_ext/template_binding or any
+# release package; default host builds and the default CTest set are
+# unchanged. Out-of-tree builds are recommended; build output should not be
+# written into the repository.
+if(TEMPLATE_BUILD_HOT_BENCH)
+    add_executable(template_hot_bench
+        bench/hot/bench_hot_main.cpp
+        bench/hot/hot_bench_stats.cpp
+        bench/hot/layout_manifest.cpp
+        bench/hot/workloads_ingress.cpp
+        bench/hot/workloads_protocol.cpp
+        bench/hot/workloads_tick_world.cpp
+        tests/support/alloc_counter.cpp)
+    target_include_directories(template_hot_bench SYSTEM PRIVATE
+        third_party/nanobench)
+    target_include_directories(template_hot_bench PRIVATE
+        bench/hot
+        tests/support
+        src/runtime
+        tests/ingress)
+    target_link_libraries(template_hot_bench PRIVATE
+        template_hot
+        template_protocol
+        template_ingress
+        template_contracts)
+    template_bounds_enforced(
+        bench/hot/bench_hot_main.cpp
+        bench/hot/hot_bench_stats.cpp
+        bench/hot/layout_manifest.cpp
+        bench/hot/workloads_ingress.cpp
+        bench/hot/workloads_protocol.cpp
+        bench/hot/workloads_tick_world.cpp
+        tests/support/alloc_counter.cpp)
+    template_warnings(template_hot_bench)
+    # Vendored nanobench is included by the harness TU; keep the bench target
+    # buildable even if a new warning fires in the vendored header.
+    target_compile_options(template_hot_bench PRIVATE -Wno-error)
+    if(BUILD_TESTING)
+        # Generator expression: the optional bench target is deliberately not
+        # part of the always-on _template_test_targets list in TemplateChecks
+        # (it only exists when TEMPLATE_BUILD_HOT_BENCH=ON), so the static
+        # gate enumerator must not treat it as an unconditional test target.
+        add_test(NAME hot_bench_smoke COMMAND $<TARGET_FILE:template_hot_bench> --smoke)
+    endif()
 endif()
 
 # --------------------------------------------------------- formal verification
@@ -274,6 +533,244 @@ if(Python3_FOUND)
     else()
         message(STATUS "Python3 found but z3-solver is missing; verify target disabled")
     endif()
+endif()
+
+# ------------------------------------------------ optional hook SDK asset
+# Prebuilt SafetyHook + Zydis wheel layer. This is an independent static asset
+# target, not a sub-component of template_binding: downstream custom
+# binding/ingress providers may link template_hook_sdk explicitly with
+# TEMPLATE_EXT_ENGINE_BINDING=OFF and even TEMPLATE_BUILD_EXTENSION=OFF.
+# Only explicit consumers receive the headers/archives; nothing is added via
+# global include_directories() and no extra runtime .so is introduced.
+if(TEMPLATE_EXT_HOOK_SDK)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR
+            "TEMPLATE_EXT_HOOK_SDK is supported only on Linux: the prebuilt "
+            "SafetyHook/Zydis archives are ELF static libraries under "
+            "lib/linux32 and lib/linux64.")
+    endif()
+    set(_template_hook_arch "64")
+    if(TEMPLATE_ARCH STREQUAL "32" OR
+       (TEMPLATE_ARCH STREQUAL "native" AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8))
+        set(_template_hook_arch "32")
+    endif()
+    set(_template_hook_lib_dir
+        "${TEMPLATE_HOOK_SDK_DIR}/lib/linux${_template_hook_arch}")
+    foreach(_hook_header safetyhook.hpp Zydis.h)
+        if(NOT EXISTS "${TEMPLATE_HOOK_SDK_DIR}/include/${_hook_header}")
+            message(FATAL_ERROR
+                "TEMPLATE_EXT_HOOK_SDK=ON but ${TEMPLATE_HOOK_SDK_DIR}/include/${_hook_header} is missing.\n"
+                "Build the hook layer: bash scripts/build-hook-sdk-image.sh")
+        endif()
+    endforeach()
+    foreach(_hook_lib safetyhook Zydis)
+        if(NOT EXISTS "${_template_hook_lib_dir}/lib${_hook_lib}.a")
+            message(FATAL_ERROR
+                "TEMPLATE_EXT_HOOK_SDK=ON but ${_template_hook_lib_dir}/lib${_hook_lib}.a is missing.\n"
+                "Build the hook layer for this arch: bash scripts/build-hook-sdk-image.sh")
+        endif()
+    endforeach()
+    add_library(template_hook_sdk INTERFACE)
+    target_include_directories(template_hook_sdk SYSTEM INTERFACE
+        "${TEMPLATE_HOOK_SDK_DIR}/include")
+    target_link_libraries(template_hook_sdk INTERFACE
+        "${_template_hook_lib_dir}/libsafetyhook.a"
+        "${_template_hook_lib_dir}/libZydis.a")
+
+    # Typed inline ingress provider built on the pinned SafetyHook/Zydis static
+    # asset. It is an independent binding library (not tied to the reference
+    # template_binding) and only adds this provider when the hook SDK is on.
+    add_library(template_ingress_safetyhook STATIC
+        src/binding/ingress/safetyhook_provider.cpp)
+    target_link_libraries(template_ingress_safetyhook PUBLIC template_ingress)
+    target_link_libraries(template_ingress_safetyhook PRIVATE
+        template_hook_sdk Threads::Threads ${CMAKE_DL_LIBS})
+    target_include_directories(template_ingress_safetyhook PRIVATE
+        include src src/runtime)
+    set_target_properties(template_ingress_safetyhook PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON)
+    target_compile_options(template_ingress_safetyhook PRIVATE -pthread)
+    template_bounds_enforced(src/binding/ingress/safetyhook_provider.cpp)
+    template_warnings(template_ingress_safetyhook)
+
+    # L4D2 reference binding: real gamedata slice, BuildID/ELF gate
+    # and the CBaseEntity::TakeDamage plan on the typed SafetyHookProvider.
+    # Independent binding-side static library; template_ext/template_runtime
+    # never link it by default. Consumers need include+src+src/runtime.
+    add_library(template_l4d2_reference STATIC
+        src/binding/l4d2/l4d2_gamedata.cpp
+        src/binding/l4d2/l4d2_elf.cpp
+        src/binding/l4d2/l4d2_reference.cpp)
+    target_link_libraries(template_l4d2_reference
+        PUBLIC template_ingress_safetyhook
+        PRIVATE template_ingress)
+    target_include_directories(template_l4d2_reference PRIVATE
+        include src src/runtime)
+    set_target_properties(template_l4d2_reference PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON)
+    target_compile_options(template_l4d2_reference PRIVATE -pthread)
+    template_bounds_enforced(
+        src/binding/l4d2/l4d2_gamedata.cpp
+        src/binding/l4d2/l4d2_elf.cpp
+        src/binding/l4d2/l4d2_reference.cpp)
+    template_warnings(template_l4d2_reference)
+
+    # Real inline-hook tests; ASan is incompatible with inline detours on this
+    # toolchain (even a minimal SafetyHook program), so these tests are
+    # registered only for non-sanitizer host builds. Both host architectures
+    # (x86_64 with lib/linux64, i386 with lib/linux32 and -m32) are supported;
+    # the architecture flags and archive directory are selected by
+    # TEMPLATE_ARCH above.
+    if(BUILD_TESTING AND TEMPLATE_SANITIZE STREQUAL "")
+        add_executable(safetyhook_provider_tests
+            tests/ingress_hook/safetyhook_provider_test.cpp)
+        target_link_libraries(safetyhook_provider_tests PRIVATE
+            template_ingress_safetyhook template_ingress)
+        target_include_directories(safetyhook_provider_tests PRIVATE
+            include src src/runtime tests/ingress)
+        set_target_properties(safetyhook_provider_tests PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_compile_options(safetyhook_provider_tests PRIVATE -pthread)
+        template_bounds_enforced(tests/ingress_hook/safetyhook_provider_test.cpp)
+        template_warnings(safetyhook_provider_tests)
+        add_test(NAME ingress_safetyhook_provider
+            COMMAND safetyhook_provider_tests)
+
+        # 32-bit integer signature variant. It also proves that the single
+        # fixed slot registry is shared across the U64 and U32 signatures
+        # (cross-signature target/hook-point conflicts and one capacity limit).
+        add_executable(safetyhook_provider_u32_tests
+            tests/ingress_hook/safetyhook_provider_u32_test.cpp)
+        target_link_libraries(safetyhook_provider_u32_tests PRIVATE
+            template_ingress_safetyhook template_ingress)
+        target_include_directories(safetyhook_provider_u32_tests PRIVATE
+            include src src/runtime tests/ingress)
+        set_target_properties(safetyhook_provider_u32_tests PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_compile_options(safetyhook_provider_u32_tests PRIVATE -pthread)
+        template_bounds_enforced(tests/ingress_hook/safetyhook_provider_u32_test.cpp)
+        template_warnings(safetyhook_provider_u32_tests)
+        add_test(NAME ingress_safetyhook_provider_u32
+            COMMAND safetyhook_provider_u32_tests)
+
+        # Void-return pointer signature (L4D2 TakeDamage ABI), real inline
+        # detour on host fixture functions; no game/server required.
+        add_executable(safetyhook_provider_void_ptr_tests
+            tests/ingress_hook/safetyhook_provider_void_ptr_test.cpp)
+        target_link_libraries(safetyhook_provider_void_ptr_tests PRIVATE
+            template_ingress_safetyhook template_ingress)
+        target_include_directories(safetyhook_provider_void_ptr_tests PRIVATE
+            include src src/runtime tests/ingress)
+        set_target_properties(safetyhook_provider_void_ptr_tests PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_compile_options(safetyhook_provider_void_ptr_tests PRIVATE -pthread)
+        template_bounds_enforced(tests/ingress_hook/safetyhook_provider_void_ptr_test.cpp)
+        template_warnings(safetyhook_provider_void_ptr_tests)
+        add_test(NAME ingress_safetyhook_provider_void_ptr
+            COMMAND safetyhook_provider_void_ptr_tests)
+
+        # L4D2 reference binding: gamedata/ELF/BuildID gate + target plan.
+        add_executable(l4d2_reference_data_tests
+            tests/l4d2_reference/test_l4d2_reference_data.cpp)
+        target_link_libraries(l4d2_reference_data_tests PRIVATE
+            template_l4d2_reference template_ingress template_protocol)
+        target_include_directories(l4d2_reference_data_tests PRIVATE
+            include src src/runtime tests/l4d2_reference)
+        target_compile_definitions(l4d2_reference_data_tests PRIVATE
+            TEMPLATE_L4D2_GAMEDATA_FILE="${CMAKE_CURRENT_SOURCE_DIR}/gamedata/template.ext.l4d2.txt")
+        set_target_properties(l4d2_reference_data_tests PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_compile_options(l4d2_reference_data_tests PRIVATE -pthread)
+        template_bounds_enforced(tests/l4d2_reference/test_l4d2_reference_data.cpp)
+        template_warnings(l4d2_reference_data_tests)
+        add_test(NAME l4d2_reference_data COMMAND l4d2_reference_data_tests)
+
+        # L4D2 TakeDamage reference flow: real ProtocolKernel + real
+        # IngressRuntime + real typed void inline detour on a host fixture
+        # with a fake L4D2Environment (positive path only on Linux i386).
+        add_executable(l4d2_take_damage_reference_tests
+            tests/l4d2_reference/test_l4d2_take_damage_reference.cpp)
+        target_link_libraries(l4d2_take_damage_reference_tests PRIVATE
+            template_l4d2_reference template_ingress template_protocol)
+        target_include_directories(l4d2_take_damage_reference_tests PRIVATE
+            include src src/runtime tests/l4d2_reference)
+        target_compile_definitions(l4d2_take_damage_reference_tests PRIVATE
+            TEMPLATE_L4D2_GAMEDATA_FILE="${CMAKE_CURRENT_SOURCE_DIR}/gamedata/template.ext.l4d2.txt")
+        set_target_properties(l4d2_take_damage_reference_tests PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_compile_options(l4d2_take_damage_reference_tests PRIVATE -pthread)
+        template_bounds_enforced(tests/l4d2_reference/test_l4d2_take_damage_reference.cpp)
+        template_warnings(l4d2_take_damage_reference_tests)
+        add_test(NAME l4d2_take_damage_reference
+            COMMAND l4d2_take_damage_reference_tests)
+
+        # Full EngineIngress vertical slice: real protocol kernel,
+        # IngressRuntime, HostCallbackProvider (SDK-free fake host port) and
+        # typed SafetyHookProvider in one process. Requires the hook SDK and a
+        # real inline detour, so it is not registered for sanitizer builds.
+        add_executable(ingress_vertical_slice_tests
+            tests/ingress_vertical/test_vertical_slice.cpp)
+        target_link_libraries(ingress_vertical_slice_tests PRIVATE
+            template_ingress_safetyhook
+            template_ingress_host
+            template_protocol
+            template_ingress)
+        target_include_directories(ingress_vertical_slice_tests PRIVATE
+            include src src/runtime tests/ingress_host tests/ingress_vertical)
+        set_target_properties(ingress_vertical_slice_tests PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+        target_compile_options(ingress_vertical_slice_tests PRIVATE -pthread)
+        template_bounds_enforced(
+            tests/ingress_vertical/test_vertical_slice.cpp)
+        template_warnings(ingress_vertical_slice_tests)
+        add_test(NAME ingress_vertical_slice
+            COMMAND ingress_vertical_slice_tests)
+
+        # The prebuilt i386 SafetyHook relocator does not rewrite Clang's PIC
+        # call-to-next-instruction thunk (`call 0; pop reg; add got`) when that
+        # thunk falls in the overwritten prologue of a PIE/PIC test function.
+        # Real 32-bit game code is non-PIC, so build the fixture translation
+        # units of the 32-bit hook tests as non-PIC/non-PIE (the provider,
+        # runtime and hook archives stay unchanged/PIC, and the x86_64 build
+        # is untouched). The fixtures still execute real inline detours.
+        if(_template_hook_arch STREQUAL "32")
+            foreach(_template_hook_test IN ITEMS
+                    safetyhook_provider_tests
+                    safetyhook_provider_u32_tests
+                    safetyhook_provider_void_ptr_tests
+                    l4d2_reference_data_tests
+                    l4d2_take_damage_reference_tests
+                    ingress_vertical_slice_tests)
+                target_compile_options(${_template_hook_test} PRIVATE
+                    -fno-pic -fno-pie)
+                target_link_options(${_template_hook_test} PRIVATE -no-pie)
+            endforeach()
+        endif()
+    endif()
+
+    # Test-only downstream binding consumer; EXCLUDE_FROM_ALL so ordinary
+    # extension builds keep the hook SDK as an opt-in static asset.
+    add_subdirectory(tests/binding_fixture)
 endif()
 
 # ------------------------------------------------------------- SM extension
@@ -344,44 +841,16 @@ if(TEMPLATE_BUILD_EXTENSION)
         endif()
 
         if(TEMPLATE_EXT_ENGINE_BINDING)
-            if(TEMPLATE_EXT_HOOK_SDK)
-                # Prebuilt SafetyHook + Zydis wheel layer. The headers/libs
-                # are consumed only by template_binding (C++23 for SafetyHook),
-                # never by kernel/platform targets.
-                set(_template_hook_arch "64")
-                if(TEMPLATE_ARCH STREQUAL "32" OR
-                   (TEMPLATE_ARCH STREQUAL "native" AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8))
-                    set(_template_hook_arch "32")
-                endif()
-                set(_template_hook_lib_dir
-                    "${TEMPLATE_HOOK_SDK_DIR}/lib/linux${_template_hook_arch}")
-                if(NOT EXISTS "${TEMPLATE_HOOK_SDK_DIR}/include/safetyhook.hpp")
-                    message(FATAL_ERROR
-                        "TEMPLATE_EXT_HOOK_SDK=ON but ${TEMPLATE_HOOK_SDK_DIR}/include/safetyhook.hpp is missing.\n"
-                        "Build the hook layer: bash scripts/build-hook-sdk-image.sh")
-                endif()
-                foreach(_hook_lib safetyhook Zydis)
-                    if(NOT EXISTS "${_template_hook_lib_dir}/lib${_hook_lib}.a")
-                        message(FATAL_ERROR
-                            "TEMPLATE_EXT_HOOK_SDK=ON but ${_template_hook_lib_dir}/lib${_hook_lib}.a is missing.\n"
-                            "Build the hook layer for this arch: bash scripts/build-hook-sdk-image.sh")
-                    endif()
-                endforeach()
-                add_library(template_hook_sdk INTERFACE)
-                target_include_directories(template_hook_sdk SYSTEM INTERFACE
-                    "${TEMPLATE_HOOK_SDK_DIR}/include")
-                target_link_libraries(template_hook_sdk INTERFACE
-                    "${_template_hook_lib_dir}/libsafetyhook.a"
-                    "${_template_hook_lib_dir}/libZydis.a")
-            endif()
-
             # Only this target may include engine/SDK headers or touch engine
             # globals. It links contracts only; domain modules never see it.
             add_library(template_binding STATIC
-                src/binding/sourcemod_engine_binding.cpp)
+                src/binding/sourcemod_engine_binding.cpp
+                src/binding/ingress/sourcemod_host_callback.cpp)
             target_link_libraries(template_binding PUBLIC template_contracts)
+            target_link_libraries(template_binding PRIVATE
+                template_ingress_host)
             target_include_directories(template_binding PRIVATE
-                include src src/binding)
+                include src src/binding src/runtime)
             target_include_directories(template_binding SYSTEM PRIVATE
                 "${SM_SDK_DIR}/public"
                 "${SM_SDK_DIR}/public/amtl"
@@ -405,7 +874,9 @@ if(TEMPLATE_BUILD_EXTENSION)
             endif()
             target_compile_options(template_binding PRIVATE
                 ${TEMPLATE_TARGET_FLAGS} -pthread)
-            template_bounds_enforced(src/binding/sourcemod_engine_binding.cpp)
+            template_bounds_enforced(
+                src/binding/sourcemod_engine_binding.cpp
+                src/binding/ingress/sourcemod_host_callback.cpp)
             template_warnings(template_binding)
         endif()
 
@@ -433,6 +904,10 @@ if(TEMPLATE_BUILD_EXTENSION)
             src/extension/extension.cpp)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_link_libraries(template_ext PRIVATE template_async_log)
+            # The composition root constructs AsyncLog only when this macro is
+            # defined; OFF builds keep async_log.h/spdlog out of template_ext.
+            target_compile_definitions(template_ext PRIVATE
+                TEMPLATE_EXT_HAS_ASYNC_LOG=1)
         endif()
         # The extension is C++20 like the downstream projects, and gets the
         # same warning profile as host code (SDK headers stay -isystem).
@@ -441,7 +916,10 @@ if(TEMPLATE_BUILD_EXTENSION)
         target_include_directories(template_ext PRIVATE
             include include/extension src src/extension)
         if(TEMPLATE_EXT_ENGINE_BINDING)
-            target_include_directories(template_ext PRIVATE src/binding)
+            # composition_root.cpp includes the SDK-free host-callback provider
+            # header, which pulls the private provider seam from src/runtime.
+            target_include_directories(template_ext PRIVATE
+                src/binding src/runtime)
         endif()
         # SDK / third-party headers are not ours to fix: keep them out of the
         # project's warning profile (template rule: SDK code is -isystem).
@@ -477,11 +955,40 @@ if(TEMPLATE_BUILD_EXTENSION)
                 endif()
             endforeach()
         else()
+            set(_template_ext_is_32 FALSE)
+            if(TEMPLATE_ARCH STREQUAL "32" OR
+               (TEMPLATE_ARCH STREQUAL "native" AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8))
+                set(_template_ext_is_32 TRUE)
+            endif()
+            set(_template_ext_libgcc_flag "-static-libgcc")
+            set(_template_ext_glibc_compat FALSE)
+            if(_template_ext_is_32 AND TEMPLATE_STATIC_LIBSTDCXX)
+                # 32-bit L4D2 artifact must stay within GLIBC_2.31, while the
+                # Debian 12 image's static libstdc++/libgcc were built against
+                # glibc 2.36:
+                #   * link shared libgcc_s.so.1 (accepted by check_abi for
+                #     32-bit) instead of libgcc_eh.a, whose unwinder references
+                #     _dl_find_object@GLIBC_2.35 and pthread_once@GLIBC_2.34;
+                #   * with --exclude-libs the unreferenced libstdc++ functions
+                #     (notably random_device in cow-string-inst.o pulling
+                #     arc4random@GLIBC_2.36) are dropped by --gc-sections;
+                #   * the hidden compat definition in
+                #     cmake/compat/glibc_single_threaded_32.cpp resolves
+                #     __libc_single_threaded@GLIBC_2.32 locally.
+                set(_template_ext_libgcc_flag "-shared-libgcc")
+                set(_template_ext_glibc_compat TRUE)
+            endif()
             target_compile_options(template_ext PRIVATE
                 ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -pthread)
             target_link_options(template_ext PRIVATE
-                ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
+                ${TEMPLATE_TARGET_FLAGS} -shared ${_template_ext_libgcc_flag} ${TEMPLATE_STDCXX_FLAG}
                 -pthread -Wl,--strip-debug)
+            if(_template_ext_glibc_compat)
+                target_sources(template_ext PRIVATE
+                    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/compat/glibc_single_threaded_32.cpp")
+                target_link_options(template_ext PRIVATE
+                    -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+            endif()
             set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux")
             if(TEMPLATE_ARCH STREQUAL "64" AND EXISTS "${HL2SDK_DIR}/lib/linux64")
                 set(_template_hl2_lib_dir "${HL2SDK_DIR}/lib/linux64")
@@ -533,7 +1040,19 @@ if(TEMPLATE_BUILD_EXTENSION)
                 COMMENT "Creating ${TEMPLATE_EXT_AUTOLOAD_BASENAME}.autoload")
         endif()
 
-        if(NOT WIN32)
+        if(WIN32)
+            # Windows has no ELF/GLIBC gate; verify the PE format, static CRT
+            # imports, required SourceMod export and adjacent autoload marker.
+            find_package(Python3 COMPONENTS Interpreter REQUIRED)
+            add_custom_target(check_package
+                COMMAND Python3::Interpreter
+                    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_windows_extension.py
+                    --dll $<TARGET_FILE:template_ext>
+                    --autoload $<TARGET_FILE_DIR:template_ext>/${TEMPLATE_EXT_AUTOLOAD_BASENAME}.autoload
+                    --arch ${TEMPLATE_ARCH}
+                DEPENDS template_ext
+                COMMENT "Checking Windows extension PE, CRT imports, exports and autoload")
+        else()
             add_custom_target(check_glibc
                 COMMAND ${CMAKE_COMMAND}
                     -DSO=$<TARGET_FILE:template_ext>
@@ -561,6 +1080,7 @@ if(TEMPLATE_BUILD_EXTENSION)
                 DEPENDS template_ext
                 COMMENT "Checking extension artifact + autoload + ABI")
         endif()
+
     else()
         message(STATUS "SM/HL2/MM SDK not found - extension target skipped "
                        "(set SM_SDK_DIR/HL2SDK_DIR/MMSOURCE_DIR)")

@@ -1,0 +1,14 @@
+name = "smcpp-progress-lean"
+defaultTargets = ["Progress"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Progress"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"
+
+[[require]]
+name = "smcpp-callbacks-lean"
+path = "../../callbacks/lean"

@@ -105,33 +105,39 @@ cmake --build build/linux-release --target check_all -j
   已注册为 CTest `third_party_manifest`；
 - `verify` 只在 Python3 可导入 `z3` 时注册；缺 Z3 时配置阶段给出提示。
 
-## Windows 当前边界（功能构建）
+## Windows 当前边界（原生 host 测试与 32 位 L4D2 功能构建）
 
-CI 的作业顺序是 **Linux 测试矩阵先跑，成功后 Windows 才并行构建**；Windows
-runner 只做编译/链接（不跑测试），主要功能测试留在 Linux：
+CI 的作业顺序是 **Linux 测试矩阵先跑，成功后 Windows 才并行执行**。
+Windows runner 在原生 Windows 上构建并运行 host CTest，同时构建 L4D2 扩展
+并执行 `check_package` 产物门禁：
 
 ```powershell
 # 在 VS 开发者环境（vcvarsall / msvc-dev-cmd）中，PATH 提供 LLVM 23 clang-cl
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
+ctest --preset windows-host-release --output-on-failure
 
 # Windows L4D2 32 位扩展（需要 SM_SDK_DIR / HL2SDK_DIR 指向 SourceMod 1.12 + L4D2 SDK）
 cmake --preset windows-l4d2-32
-cmake --build --preset windows-l4d2-32 --target template_ext
+cmake --build --preset windows-l4d2-32 --target template_ext check_package
 ```
 
 - 工具链文件：`cmake/toolchains/clang-cl-strict.cmake`；
-- GitHub Actions 原生 `windows-2022` runner：`windows-host`（仅构建）与
-  `windows-extension-l4d2`（功能构建 `.dll` + `.autoload`）；
+- GitHub Actions 原生 `windows-2022` runner：`windows-host`（构建并运行
+  CTest）与 `windows-extension-l4d2`（构建 `.dll` + `.autoload` 并执行
+  `check_package`）；
   `windows-l4d2-32` 使用 clang-cl i686、`/MT` 静态 CRT、pinned SourceMod 1.12
   (`f1a653c`) + HL2SDK L4D2 (`ee978cd`) 的 `lib/public/*.lib`；
+- Windows 扩展的 `check_package` 由 `scripts/check_windows_extension.py`
+  检查 PE32/i386 DLL、`/MT` 静态 CRT（拒绝 VCRUNTIME/MSVCP/UCRT 动态导入）、
+  `KERNEL32.dll` 导入、`GetSMExtAPI` 导出以及相邻的空 `.autoload`；
 - Windows 扩展目前只支持 32 位 L4D2（`TEMPLATE_ARCH=32`）；64 位 CS2 Windows、
   `EngineBinding`、hook SDK 尚未支持；host-only 仍要求 `TEMPLATE_ARCH=native`；
 - Windows 上 `TEMPLATE_SANITIZE` 尚未支持，传入会明确失败；
 - ELF-only 的 `build_info_tests` 与 `check_isa`/扩展 ABI 检查在 Windows 不构建；
 - 不依赖 Windows 容器；GitHub Windows runner 是原生 Windows VM。
-- 目前是功能构建，不做 Windows PE/CRT/导出 ABI 门禁；也没有真实 Windows
-  `srcds` 加载验收。不要把构建成功当成已可加载。
+- `check_package` 验证 PE/CRT/导出/autoload 等静态产物属性；没有真实 Windows
+  `srcds` 加载验收。不要把构建或静态门禁通过当成已在游戏运行。
 
 ## 各门禁在哪里跑
 
@@ -148,8 +154,10 @@ cmake --build --preset windows-l4d2-32 --target template_ext
 | host `ctest` / sanitizer | ✅ |
 | third_party manifest gate | ✅ |
 | 扩展 ABI / GLIBC / SDK 符号 | ✅ |
-| Windows 编译（host + L4D2 32 位 `.dll`） | ✅ 原生 `windows-2022` runner 仅构建（Linux 先跑测试） |
-| Windows 运行测试 / PE ABI 门禁 / srcds 加载 | ❌ 未在 Windows 执行（主要测试在 Linux） |
+| Windows 编译（host + L4D2 32 位 `.dll`） | ✅ 原生 `windows-2022` runner |
+| Windows 原生 host CTest | ✅ 与 Linux 测试矩阵同源 |
+| Windows 扩展 PE/CRT/导出/autoload 门禁（`check_package`） | ✅ |
+| Windows 真实 srcds 加载 / EngineBinding / hook / 64 位 CS2 | ❌ 尚未支持或未验证 |
 | 真实 srcds 加载 | 发布前手动 |
 
 ## 约定与边界

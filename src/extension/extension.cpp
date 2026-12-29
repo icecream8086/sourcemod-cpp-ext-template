@@ -2,44 +2,182 @@
 
 #include <array>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "composition_root.h"
+#include "template_ext/ignore_exception.h"
 
 namespace
 {
+using template_ext::LogEvent;
+using template_ext::LogLevel;
+using template_ext::extension::Runtime;
+
 extern sp_nativeinfo_t g_Natives[];
 template_ext::extension::Runtime g_Runtime;
+
+void SetLoadFailure(char *error, size_t maxlen) noexcept
+{
+    if (error == nullptr || maxlen == 0)
+        return;
+    try
+    {
+        constexpr std::string_view message = "template runtime initialization failed";
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
+#endif
+        // SDK-owned buffer and capacity; the caller guarantees error is valid
+        // for maxlen bytes. The copy below is bounded by both sizes.
+        std::span<char> buffer(error, maxlen);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+        const std::size_t limit = buffer.size() - 1;
+        const std::size_t count = message.size() < limit ? message.size() : limit;
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            buffer[index] = message[index];
+        }
+        buffer[count] = '\0';
+    }
+    catch (...)
+    {
+        template_ext::IgnoreCaughtException();
+    }
+}
+
+// Load-time diagnostics go to two places while loading: the SDK console log
+// (the only fallback before the runtime/sink exists, and the visible channel
+// when the sink is the NullEventSink) and the injected EventSink (the single
+// diagnostic port; an AsyncLog-backed sink records the same line in its file).
+// Nothing here creates a private log channel.
+void ReportDiagnostic(Runtime &runtime, LogLevel level, std::string line) noexcept
+{
+    try
+    {
+        g_pSM->LogMessage(myself, "%s", line.c_str());
+    }
+    catch (...)
+    {
+        template_ext::IgnoreCaughtException();
+    }
+    try
+    {
+        runtime.Events().Publish(LogEvent{level, std::move(line)});
+    }
+    catch (...)
+    {
+        template_ext::IgnoreCaughtException();
+    }
+}
 
 class TemplateExtension final : public SDKExtension
 {
 public:
     bool SDK_OnLoad(char *error, size_t maxlen, bool late) override
     {
-        (void)error;
-        (void)maxlen;
         (void)late;
 
-        g_Runtime = template_ext::extension::MakeRuntime(false);
-        g_pSM->LogMessage(myself,
-                          "[template] isa: sse4.2=%d avx2=%d osxsave=%d selected=%s",
-                          g_Runtime.features.sse42, g_Runtime.features.avx2,
-                          g_Runtime.features.osxsave,
-                          g_Runtime.using_avx2 ? "avx2" : "scalar");
+        try
+        {
+            g_Runtime = template_ext::extension::MakeRuntime({});
+        }
+        catch (...)
+        {
+            // The composition root normally handles its own allocation
+            // failures; keep the SDK load callback boundary non-throwing even
+            // if constructing the Runtime shell itself fails.
+            template_ext::IgnoreCaughtException();
+            try
+            {
+                if (g_pSM != nullptr)
+                    g_pSM->LogMessage(myself, "[template] runtime initialization failed");
+            }
+            catch (...)
+            {
+                template_ext::IgnoreCaughtException();
+            }
+            SetLoadFailure(error, maxlen);
+            return false;
+        }
+        try
+        {
+            ReportDiagnostic(
+                g_Runtime, LogLevel::Info,
+                "[template] isa: sse4.2=" +
+                    std::to_string(g_Runtime.features.sse42) +
+                    " avx2=" + std::to_string(g_Runtime.features.avx2) +
+                    " osxsave=" + std::to_string(g_Runtime.features.osxsave) +
+                    " selected=" +
+                    (g_Runtime.using_avx2 ? "avx2" : "scalar"));
+            if (g_Runtime.log_error.has_value())
+            {
+                ReportDiagnostic(g_Runtime, LogLevel::Warn,
+                                 "[template] async log unavailable: " +
+                                     g_Runtime.log_error->message);
+            }
 #if defined(TEMPLATE_EXT_ENGINE_BINDING)
-        const template_ext::EngineBindingStatus binding_status =
-            g_Runtime.engine != nullptr ? g_Runtime.engine->Status()
-                                        : template_ext::EngineBindingStatus{};
-        g_pSM->LogMessage(myself,
-                          "[template] engine binding: verified=%d detail=%s",
-                          binding_status.verified ? 1 : 0,
-                          binding_status.detail.c_str());
+            const template_ext::EngineBindingStatus binding_status =
+                g_Runtime.engine != nullptr ? g_Runtime.engine->Status()
+                                            : template_ext::EngineBindingStatus{};
+            ReportDiagnostic(
+                g_Runtime, LogLevel::Info,
+                "[template] engine binding: verified=" +
+                    std::to_string(binding_status.verified ? 1 : 0) +
+                    " detail=" + binding_status.detail);
+
+            template_ext::IngressStatus ingress_status{};
+            std::size_t ingress_capability_count = 0;
+            if (g_Runtime.ingress != nullptr)
+            {
+                ingress_status = g_Runtime.ingress->Status();
+                ingress_capability_count = g_Runtime.ingress->Capabilities().size();
+            }
+            ReportDiagnostic(
+                g_Runtime, LogLevel::Info,
+                "[template] engine ingress: verified=" +
+                    std::to_string(ingress_status.verified ? 1 : 0) +
+                    " available=" +
+                    std::to_string(ingress_status.available ? 1 : 0) +
+                    " capabilities=" +
+                    std::to_string(ingress_capability_count) +
+                    " detail=" + ingress_status.detail);
+            if (!ingress_status.verified || !ingress_status.available)
+            {
+                ReportDiagnostic(
+                    g_Runtime, LogLevel::Warn,
+                    "[template] engine ingress fail-closed: host callback ingress unavailable; Install requests are rejected");
+            }
 #endif
+        }
+        catch (...)
+        {
+            // Diagnostics must never fail extension loading.
+            template_ext::IgnoreCaughtException();
+        }
 
         sharesys->AddNatives(myself, g_Natives);
         return true;
     }
 
-    void SDK_OnUnload() override { g_Runtime = {}; }
+    void SDK_OnUnload() override
+    {
+        // Idempotent reverse-order teardown: ingress -> engine -> (downstream
+        // pool, if any) -> event sink (AsyncLog drains and joins its worker).
+        g_Runtime.Shutdown();
+        try
+        {
+            // Leave a fresh default runtime behind for a later reload.
+            g_Runtime = {};
+        }
+        catch (...)
+        {
+            template_ext::IgnoreCaughtException();
+        }
+    }
 
 public:
     static cell_t Native_Distance(IPluginContext *, const cell_t *params)

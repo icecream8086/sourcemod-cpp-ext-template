@@ -1,0 +1,10 @@
+name = "smcpp-leases-lean"
+defaultTargets = ["Leases"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Leases"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

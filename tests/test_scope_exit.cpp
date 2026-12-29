@@ -46,15 +46,19 @@ int main()
     // Stack unwinding still runs the rollback.
     {
         int rolled_back = 0;
+        int caught_value = 0;
         try
         {
             auto guard = template_ext::MakeScopeExit(
                 [&rolled_back]() noexcept { ++rolled_back; });
+            (void)guard;
             throw 1;
         }
-        catch (int)
+        catch (int value)
         {
+            caught_value = value;
         }
+        Check(caught_value == 1, "the exception reaches its handler");
         Check(rolled_back == 1, "rollback runs during exception unwind");
     }
 

@@ -78,7 +78,7 @@ jobs:
     uses: ./.github/workflows/package-smx.yml
 
   windows-host:
-    name: Windows host-only build
+    name: Windows host build and tests
     runs-on: windows-2022
     needs: linux
     timeout-minutes: 20
@@ -95,12 +95,18 @@ jobs:
 
       - uses: ./.github/actions/setup-clang-cl-23
 
-      - name: Configure and build (host only, tests run on Linux)
+      - name: Configure and build host tests
         shell: pwsh
         run: |
           cmake --preset windows-host-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build --preset windows-host-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run native Windows host tests (CTest)
+        shell: pwsh
+        run: |
+          ctest --preset windows-host-release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-extension-l4d2:

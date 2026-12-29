@@ -1,0 +1,10 @@
+name = "smcpp-handles-lean"
+defaultTargets = ["Handles"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Handles"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

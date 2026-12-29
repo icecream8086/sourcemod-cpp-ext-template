@@ -15,6 +15,11 @@ A reusable template for SourceMod C++ extensions with:
 - **vendored header-only wheels** (radix heap, robin_hood, nanobench; ska_sort reference),
 - **GLIBC symbol ceiling gate** for old-distro portability,
 - **L4D2 strict profile** (`clang++-strict` + lifetime annotations + EntRef/BuildID rules) — see `docs/COVENANT-L4D2.md`.
+- **SDK-free protocol and ingress layers** (`template_protocol`, `template_ingress`): strong IDs (`StrongId`, `Epoch`, `BuildId`, `PathType`), generation-checked handles, ticketed completions, commit gates, RAII leases, and engine-event ingress — see `docs/ENGINE-INGRESS.md`.
+- **Fixed-capacity hot data plane** (`template_hot`): `HotWorld`, `HotView`, `HotCommandSink` and `HotTickArena` for real-time tick work; test/benchmark only and not linked into production targets — see `docs/architecture/PHASE4-HOT-API.md`.
+- **Optional hook SDK and L4D2 reference binding**: typed SafetyHook provider plus gamedata/ELF BuildID-gated reference path, enabled explicitly with `TEMPLATE_EXT_HOOK_SDK=ON`; the default extension does not link them — see `docs/ENGINE-INGRESS.md`.
+- **Optional interaction/MVC example** (`interaction/`, default OFF, test-only) — see `docs/architecture/INTERACTION-LAYER.md`.
+- **Lean/TLA+ models** for hot reload, handles/epoch, callbacks, ingress, tasks, apply bridges and leases under `formal/` — see `formal/README.md`.
 
 See `docs/ISA.md` for ISA/ABI rules and `AGENTS.md` for the contribution/DoD checklist.
 
@@ -48,6 +53,16 @@ docs/ASYNC-LOGGING.md     bounded worker-thread logging rules
 docs/ISA.md               ISA/ABI rules
 docs/ABI.md               extension ABI/load gate
 docs/ADAPTER.md           SourceMod adapter pitfalls (SDKHooks/timer/EntRef)
+include/template_ext/protocol*.h  protocol kernel public contracts and value types
+src/runtime/protocol/     generation/session/job/commit state machine
+src/runtime/ingress/      EngineIngress runtime, leases and hot dispatch tables
+src/hot/                  fixed-capacity hot world and tick pipeline
+interaction/              optional MVC example (default OFF, test-only)
+formal/                   Lean/TLA+ models, specifications and results
+docs/ENGINE-INGRESS.md    ingress runtime, providers, hook SDK and reference binding
+docs/ENGINEERING-DECISIONS.md  public architecture decision record
+docs/architecture/INTERACTION-LAYER.md  optional MVC boundaries and guard rules
+docs/architecture/PHASE4-HOT-API.md     hot-entry API contract and borrowing rules
 cmake/check_glibc.cmake   GLIBC ceiling check
 cmake/Template*.cmake     options/compiler/platform/hardening/checks modules
 cmake/toolchains/         clang-strict (Linux) and clang-cl-strict (Windows host)
@@ -119,8 +134,8 @@ and extension ABI/GLIBC/package checks when the extension target exists.
 ### GitHub Actions (bucket-sync-inspired workflow set)
 
 - `.github/workflows/ci.yml`: `actionlint` → Linux host/ABI tests → reusable
-  Linux extension, Windows host-only and Windows L4D2 32-bit builds (Linux
-  first; Windows builds only) → package extension artifacts;
+  Linux extension, Windows host tests and Windows L4D2 32-bit build (Linux
+  first) → package extension artifacts;
 - `.github/workflows/architecture.yml`: module boundaries, third-party manifest,
   Z3 formal checks and clang-tidy (`.clang-tidy` derived from bucket-sync);
 - `.github/workflows/build-linux-extension.yml` /
@@ -172,21 +187,25 @@ platform-independent, so CI uses one Linux `spcomp64` build:
 The CI is modular: remove plugin jobs/workflows for an extension-only project,
 or remove extension jobs/workflows for a pure-plugin project.
 
-### Windows (functional build in CI)
+### Windows (native host tests and functional extension build)
 
 Windows CI runs the full Linux test matrix first, then uses native
-`windows-2022` runners **only for builds** (no Windows test execution).
-Windows build paths:
+`windows-2022` runners for Windows host tests and the L4D2 extension build.
+Windows paths:
 
-- host tests/bench target compile: `TEMPLATE_BUILD_EXTENSION=OFF` (`windows-host-release`);
+- host tests: `TEMPLATE_BUILD_EXTENSION=OFF` (`windows-host-release`) builds
+  the tests and runs them natively with CTest;
 - 32-bit L4D2 extension: `windows-l4d2-32` (clang-cl i686, static MSVC CRT `/MT`,
   pinned SourceMod 1.12 + HL2SDK L4D2 Windows import libs); produces
-  `template.ext.2.l4d2.dll` + `template.autoload`.
+  `template.ext.2.l4d2.dll` + `template.autoload`. Its `check_package` target
+  verifies the PE32/i386 DLL, rejects dynamic MSVC/UCRT runtime imports,
+  requires the `GetSMExtAPI` export and checks the adjacent empty `.autoload`
+  marker.
 
-The Windows extension build is functional-only so far: no Windows ABI/PE gate,
-no `EngineBinding`, no hook SDK and no 64-bit CS2 Windows yet. Linux remains the
-owner of tests and ABI/security gates. Use a native Windows runner, not a
-Windows container:
+The Windows extension still covers 32-bit L4D2 only: `EngineBinding`, the hook
+SDK, 64-bit CS2 Windows and a real Windows `srcds` load test are not available
+yet. Linux remains the owner of ELF/GLIBC/ABI and sanitizer gates. Use a native
+Windows runner, not a Windows container:
 
 1. load the Visual Studio developer environment (`vcvarsall`/`msvc-dev-cmd`);
 2. install LLVM 23 and make `clang-cl` available (`TEMPLATE_CLANG_CL` can point to it);
@@ -195,10 +214,11 @@ Windows container:
 ```powershell
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
+ctest --preset windows-host-release --output-on-failure
 
 # functional L4D2 32-bit extension build (set SM_SDK_DIR/HL2SDK_DIR first)
 cmake --preset windows-l4d2-32
-cmake --build --preset windows-l4d2-32 --target template_ext
+cmake --build --preset windows-l4d2-32 --target template_ext check_package
 ```
 
 The presets use `cmake/toolchains/clang-cl-strict.cmake`; missing clang-cl 23 or
@@ -217,6 +237,34 @@ bool ValidDistanceBatch(...);   // rejects count*3 overflow and short spans
 
 Implementations return `false` instead of crashing on invalid input; the
 extension native maps `false` to `0`.
+
+## Protocol, ingress, and hot-path layers
+
+The template includes three SDK-free runtime layers for extensions that need
+more than a single native call:
+
+- **`template_protocol`** owns identities, generations, epochs, session/job
+  bookkeeping, commit gates and in-place `Validate -> Apply` hot paths. It
+  depends only on the standard library and `template_contracts`.
+- **`template_ingress`** turns engine or host callbacks into `IngressEvent`s,
+  with capability checks, install/subscribe RAII leases and a safe-point
+  dispatch queue. Providers are opt-in: the zero-hook host-callback provider is
+  always available, while the typed SafetyHook provider and the L4D2 reference
+  binding require the hook SDK.
+- **`template_hot`** is an optional fixed-capacity tick pipeline: create a
+  `HotWorld` on the cold path, borrow `HotView`/`HotCommandSink`/`HotTickArena`
+  during a tick, and return compact `HotStatus`/report values from hot paths.
+  It is never linked into `template_runtime`, `template_ext` or the release
+  package.
+
+See `docs/ENGINE-INGRESS.md` for the ingress API, provider matrix and hook-SDK
+configuration, and `docs/architecture/PHASE4-HOT-API.md` for the hot-entry
+contract, borrowing rules and examples. The optional `interaction/` MVC
+skeleton is documented in `docs/architecture/INTERACTION-LAYER.md`; it is
+default OFF and test-only. Host tests cover these layers by default, while
+hook/L4D2 tests are registered only when `TEMPLATE_EXT_HOOK_SDK=ON` and the
+required SDK files are configured. The optional `template_hot_bench` target is
+enabled with `-DTEMPLATE_BUILD_HOT_BENCH=ON`; see `bench/hot/README.md`.
 
 ## Async logging
 

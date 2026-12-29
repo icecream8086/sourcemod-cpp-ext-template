@@ -37,13 +37,14 @@ for p in linux-32 linux-sanitize linux-sanitize-32 linux-lifetime-full linux-noa
   cmake --preset "$p" && cmake --build --preset "$p" -j && ctest --preset "$p"
 done
 
-# Windows 仅构建（原生 Windows runner；CI 中 Linux 测试先通过后才运行）
+# Windows host 构建并运行 CTest（原生 Windows runner；CI 中 Linux 测试先通过后才运行）
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
+ctest --preset windows-host-release --output-on-failure
 
 # Windows L4D2 32 位功能构建（需 SourceMod 1.12 + HL2SDK L4D2，导出 DLL + autoload）
 cmake --preset windows-l4d2-32
-cmake --build --preset windows-l4d2-32 --target template_ext
+cmake --build --preset windows-l4d2-32 --target template_ext check_package
 
 python3 -m pip install z3-solver
 cmake --build build/linux-release --target verify
@@ -131,8 +132,28 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 架构门禁已注册进 CTest：`template_module_boundaries` 与
 `template_architecture_self_test`；`ctest` 必须全过。
 
+### 可选运行时层
+
+- `template_protocol` 只依赖标准库与 `template_contracts`；`template_hot`
+  只依赖 `template_contracts`/`template_protocol`，只允许由测试和基准 target
+  消费，不得链接进 `template_runtime`/`template_ext`/`template_binding`。
+- `template_ingress` 的 Sink/Provider 只在边界接触引擎或 SDK；业务只使用
+  `EngineIngress` 公共端口与 `IngressEvent`/租约。热 handler、observer 和
+  timer 回调不得分配、格式化字符串、抛异常或保存引擎指针。细节见
+  `docs/ENGINE-INGRESS.md` 与 `docs/architecture/PHASE4-HOT-API.md`。
+- SafetyHook/Zydis 与 L4D2 reference binding 都是显式 opt-in：配置
+  `-DTEMPLATE_EXT_HOOK_SDK=ON` 并设置 `TEMPLATE_HOOK_SDK_DIR` 指向包含
+  `include/safetyhook.hpp`、`include/Zydis.h` 及当前架构静态库的目录。
+  `template_l4d2_reference` 仅用于 Linux 32 位参考路径，不进入默认扩展。
+- `interaction/` 是可选的 MVC 示例层，默认 OFF，只由
+  `TEMPLATE_BUILD_INTERACTION=ON` 的测试 target 编译；内核、适配器和绑定
+  不得 include 或链接它。规则见 `docs/architecture/INTERACTION-LAYER.md`。
+- 改动协议/ingress/热路径的公共头、CMake target、tidy 覆盖或所有权元数据时，
+  同步运行 `python3 scripts/check_module_boundaries.py`、`--self-test` 与
+  `--owners`；门禁数据位于 `docs/architecture/`。
+
 GitHub Actions：`ci.yml` 用 actionlint 后先跑 Linux 测试，成功后运行可复用的
-Linux/Windows 仅构建 workflow，再由 `package-extensions.yml` 打包并生成
+Linux/Windows host 测试与构建 workflow，再由 `package-extensions.yml` 打包并生成
 SHA256SUMS；`architecture.yml` 跑边界/Z3/clang-tidy；`release.yml` 通过手动
 workflow_dispatch 统一发布扩展包与 SMX 包（要求 verified commit、校验
 checksum）。扩展包目录 root 在 `packaging/extension-layout.json` 配置，插件
@@ -173,7 +194,7 @@ checksum）。扩展包目录 root 在 `packaging/extension-layout.json` 配置�
 - [ ] `ctest` 通过（含 `template_module_boundaries`、`template_architecture_self_test`、
       `third_party_manifest`、`scope_exit` 与 `worker_pool`；共 14 项）
 - [ ] `cmake --build build/linux-release --target check_all -j` 通过
-- [ ] Windows 只做构建、主要功能测试在 Linux；Windows 改动时 `windows-host-release` 与 `windows-l4d2-32` 在原生 Windows runner 构建通过
+- [ ] Windows host 在原生 Windows runner 构建并通过 `ctest`；Windows 改动时 `windows-l4d2-32` 构建并通过 `check_package`（PE/CRT/导出/autoload），主要功能测试在 Linux
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
 - [ ] `cmake --build build/linux-release --target verify` 通过（L1–L4）

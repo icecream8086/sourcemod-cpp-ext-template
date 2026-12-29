@@ -1,0 +1,10 @@
+name = "smcpp-apply-bridge-lean"
+defaultTargets = ["ApplyBridge"]
+srcDir = "."
+
+[[lean_lib]]
+name = "ApplyBridge"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

@@ -1,0 +1,26 @@
+name = "smcpp-unified-lean"
+defaultTargets = ["Unified"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Unified"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"
+
+[[require]]
+name = "smcpp-hotreload-lean"
+path = "../../lean"
+
+[[require]]
+name = "smcpp-handles-lean"
+path = "../../handles/lean"
+
+[[require]]
+name = "smcpp-composition-lean"
+path = "../../composition/lean"
+
+[[require]]
+name = "smcpp-callbacks-lean"
+path = "../../callbacks/lean"

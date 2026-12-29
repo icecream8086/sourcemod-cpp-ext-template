@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "baseline_commit": "6409e1f",
+  "clang_tidy": {
+    "checks": [
+      "bugprone-exception-escape",
+      "bugprone-unhandled-self-assignment",
+      "bugprone-use-after-move",
+      "bugprone-unchecked-optional-access",
+      "bugprone-dangling-handle",
+      "bugprone-empty-catch",
+      "bugprone-implicit-widening-of-multiplication-result",
+      "bugprone-invalid-enum-default-initialization",
+      "bugprone-signed-bitwise",
+      "clang-analyzer-core.*",
+      "clang-analyzer-cplusplus.*",
+      "clang-analyzer-deadcode.*",
+      "clang-analyzer-security.*",
+      "clang-analyzer-unix.*"
+    ],
+    "warnings_as_errors": "*",
+    "header_filter_baseline": "^(include|src)/.*",
+    "header_filter": "^(include|src|tests)/.*",
+    "required_invocation_args": [
+      "--quiet",
+      "--warnings-as-errors=*",
+      "--extra-arg=-Wno-unknown-warning-option"
+    ],
+    "forbidden_workflow_fragments": ["continue-on-error"]
+  },
+  "nolint_baseline": 0,
+  "nolint_roots": ["include", "src", "tests", "interaction"],
+  "strict_requirements": {
+    "template_werror_default": "ON",
+    "strict_compiler": "clang++-strict",
+    "strict_find_program_symbol": "TEMPLATE_DEFAULT_STRICT_CXX",
+    "bounds_flag": "-Wunsafe-buffer-usage",
+    "bounds_enforced_call_sites_min": 36,
+    "lifetime_flag": "-Wlifetime-safety",
+    "lifetime_full_option": "TEMPLATE_LIFETIME_FULL"
+  },
+  "required_tests": [
+    "template_module_boundaries",
+    "template_architecture_self_test",
+    "third_party_manifest",
+    "hook_sdk_decouple",
+    "distance",
+    "smoke_dispatch",
+    "template_paths",
+    "smoke_edge",
+    "third_party",
+    "async_log",
+    "contracts",
+    "worker_pool",
+    "strong_types",
+    "scope_exit",
+    "protocol_kernel",
+    "hot_world",
+    "ingress_runtime",
+    "ingress_public_header",
+    "ingress_host_provider",
+    "ingress_vertical_host",
+    "build_info",
+    "gtest_smoke"
+  ],
+  "required_hook_tests": [
+    "ingress_safetyhook_provider",
+    "ingress_safetyhook_provider_u32",
+    "ingress_safetyhook_provider_void_ptr",
+    "l4d2_reference_data",
+    "l4d2_take_damage_reference",
+    "ingress_vertical_slice"
+  ],
+  "required_cmake_targets": [
+    "check_tidy_host",
+    "check_tidy_binding",
+    "check_tidy_hook"
+  ],
+  "required_tidy_args": [
+    "--quiet",
+    "--warnings-as-errors=*",
+    "--extra-arg=-Wno-unknown-warning-option"
+  ],
+  "required_ci_fragments": [
+    "python3 scripts/check_module_boundaries.py",
+    "python3 scripts/check_module_boundaries.py --self-test",
+    "python3 scripts/check_third_party.py",
+    "module-boundaries",
+    "clang-tidy-host",
+    "clang-tidy-binding",
+    "clang-tidy-hook",
+    "vars.SM_CPP_HOOK_SDK_IMAGE != ''",
+    "timeout-minutes: 10",
+    "timeout-minutes: 25",
+    "timeout-minutes: 35",
+    "timeout-minutes: 30",
+    "python3 scripts/run_clang_tidy.py --scope host",
+    "python3 scripts/run_clang_tidy.py --scope binding",
+    "python3 scripts/run_clang_tidy.py --scope hook"
+  ]
+}

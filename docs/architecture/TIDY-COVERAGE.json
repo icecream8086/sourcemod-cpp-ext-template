@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "selection": "Repository compile units under include/, src/, tests/ and the opt-in interaction/example/ source only; third_party/**, SDK-generated smsdk_ext.cpp, bench/** and cmake/** are excluded by construction. The interaction target is audited only when TEMPLATE_BUILD_INTERACTION=ON produces it in the compile database; default OFF builds omit it.",
+  "scopes": {
+    "host": {
+      "targets": [
+        "template_base",
+        "template_platform",
+        "template_async_log",
+        "template_protocol",
+        "template_hot",
+        "template_ingress",
+        "template_ingress_host",
+        "template_tests",
+        "smoke_dispatch",
+        "template_path_tests",
+        "smoke_edge",
+        "third_party_tests",
+        "async_log_tests",
+        "contract_tests",
+        "worker_pool_tests",
+        "strong_type_tests",
+        "scope_exit_tests",
+        "protocol_kernel_tests",
+        "template_hot_tests",
+        "ingress_runtime_tests",
+        "ingress_public_header_tests",
+        "host_callback_provider_tests",
+        "ingress_vertical_host_tests",
+        "build_info_tests",
+        "template_gtest_smoke"
+      ],
+      "files": [
+        "src/base/isa/distance_scalar.cpp",
+        "src/binding/ingress/host_callback_provider.cpp",
+        "src/dispatch.cpp",
+        "src/hot/cold/hot_error_format.cpp",
+        "src/hot/cold/world_hot_create.cpp",
+        "src/hot/command_buffer.cpp",
+        "src/hot/tick_pipeline.cpp",
+        "src/hot/timer_wheel.cpp",
+        "src/hot/world_hot.cpp",
+        "src/isa/avx2/distance_avx2.cpp",
+        "src/platform/async_log.cpp",
+        "src/platform/worker_pool.cpp",
+        "src/runtime/ingress/ingress_runtime.cpp",
+        "src/runtime/protocol/protocol.cpp",
+        "tests/hot/test_hot_create_layout.cpp",
+        "tests/hot/test_hot_main.cpp",
+        "tests/hot/test_hot_public_header.cpp",
+        "tests/hot/test_hot_scenarios.cpp",
+        "tests/hot/test_hot_tick.cpp",
+        "tests/hot/test_hot_timers.cpp",
+        "tests/ingress/test_ingress_runtime.cpp",
+        "tests/ingress/test_public_header.cpp",
+        "tests/ingress_host/test_host_callback_provider.cpp",
+        "tests/ingress_vertical/test_vertical_host_part.cpp",
+        "tests/protocol/test_protocol_commit.cpp",
+        "tests/protocol/test_protocol_defects.cpp",
+        "tests/protocol/test_protocol_handles.cpp",
+        "tests/protocol/test_protocol_jobs.cpp",
+        "tests/protocol/test_protocol_main.cpp",
+        "tests/protocol/test_protocol_session.cpp",
+        "tests/smoke_dispatch.cpp",
+        "tests/smoke_edge.cpp",
+        "tests/support/alloc_counter.cpp",
+        "tests/test_async_log.cpp",
+        "tests/test_build_info.cpp",
+        "tests/test_contracts.cpp",
+        "tests/test_distance.cpp",
+        "tests/test_gtest_smoke.cpp",
+        "tests/test_paths.cpp",
+        "tests/test_scope_exit.cpp",
+        "tests/test_strong_types.cpp",
+        "tests/test_third_party.cpp",
+        "tests/test_worker_pool.cpp"
+      ],
+      "optional_targets": ["template_interaction_tests"],
+      "optional_files": [
+        "interaction/example/status_example.cpp",
+        "tests/interaction/test_interaction_example.cpp"
+      ]
+    },
+    "binding": {
+      "targets": ["template_ext", "template_binding"],
+      "files": [
+        "src/binding/ingress/sourcemod_host_callback.cpp",
+        "src/binding/sourcemod_engine_binding.cpp",
+        "src/extension/composition_root.cpp",
+        "src/extension/extension.cpp"
+      ]
+    },
+    "hook": {
+      "targets": [
+        "template_ingress_safetyhook",
+        "template_l4d2_reference",
+        "safetyhook_provider_tests",
+        "safetyhook_provider_u32_tests",
+        "safetyhook_provider_void_ptr_tests",
+        "l4d2_reference_data_tests",
+        "l4d2_take_damage_reference_tests",
+        "ingress_vertical_slice_tests"
+      ],
+      "files": [
+        "src/binding/ingress/safetyhook_provider.cpp",
+        "src/binding/l4d2/l4d2_elf.cpp",
+        "src/binding/l4d2/l4d2_gamedata.cpp",
+        "src/binding/l4d2/l4d2_reference.cpp",
+        "tests/ingress_hook/safetyhook_provider_test.cpp",
+        "tests/ingress_hook/safetyhook_provider_u32_test.cpp",
+        "tests/ingress_hook/safetyhook_provider_void_ptr_test.cpp",
+        "tests/ingress_vertical/test_vertical_slice.cpp",
+        "tests/l4d2_reference/test_l4d2_reference_data.cpp",
+        "tests/l4d2_reference/test_l4d2_take_damage_reference.cpp"
+      ]
+    }
+  },
+  "uncovered": [
+    {
+      "paths": ["tests/binding_fixture/**"],
+      "reason": "Fake-SDK fixture compiled only by tests/test_hook_sdk_decouple.py against a synthetic stub SDK in a temporary tree (EXCLUDE_FROM_ALL); its symbol names do not exist in the real SafetyHook/Zydis hook SDK, so these two TUs are not part of a tidy compile database without that SDK."
+    }
+  ],
+  "limitations": [
+    "32-bit builds are covered by the strict compiler (-Werror / bounds / lifetime), not by a separate 32-bit clang-tidy scope.",
+    "hook/L4D2 clang-tidy requires the SafetyHook/Zydis SDK and is available through the gated clang-tidy-hook CI job; it is not a public-CI default.",
+    "Windows is built only (no clang-tidy run); the optional interaction/ example test is host-only and default OFF (TEMPLATE_BUILD_INTERACTION). When enabled it joins the host tidy via optional_targets/optional_files; when disabled those entries are expected absent."
+  ]
+}

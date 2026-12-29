@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "roles": {
+    "core": {
+      "title": "内核/契约",
+      "handles": ["@icecream8086"]
+    },
+    "runtime": {
+      "title": "平台/协议/入站运行时",
+      "handles": ["@icecream8086"]
+    },
+    "binding": {
+      "title": "引擎绑定/入站 provider/L4D2 参考",
+      "handles": ["@icecream8086"]
+    },
+    "extension": {
+      "title": "SourceMod 扩展胶水/组合根",
+      "handles": ["@icecream8086"]
+    },
+    "verify": {
+      "title": "测试/门禁/构建",
+      "handles": ["@icecream8086"]
+    },
+    "formal": {
+      "title": "形式模型",
+      "handles": ["@icecream8086"]
+    },
+    "docs": {
+      "title": "架构/文档/发布",
+      "handles": ["@icecream8086"]
+    }
+  },
+  "modules": [
+    {
+      "id": "contracts",
+      "owner": "core",
+      "backup": "runtime",
+      "paths": ["include/template_ext/**", "include/strict/**"],
+      "targets": ["template_contracts"]
+    },
+    {
+      "id": "kernel",
+      "owner": "core",
+      "backup": "runtime",
+      "paths": ["src/base/**", "src/isa/**", "src/dispatch.cpp"],
+      "targets": ["template_base"]
+    },
+    {
+      "id": "protocol",
+      "owner": "runtime",
+      "backup": "core",
+      "paths": ["src/runtime/protocol/**"],
+      "targets": ["template_protocol"]
+    },
+    {
+      "id": "hot",
+      "owner": "runtime",
+      "backup": "core",
+      "paths": ["src/hot/**"],
+      "targets": ["template_hot"]
+    },
+    {
+      "id": "ingress",
+      "owner": "runtime",
+      "backup": "core",
+      "paths": ["src/runtime/ingress/**"],
+      "targets": ["template_ingress"]
+    },
+    {
+      "id": "platform",
+      "owner": "runtime",
+      "backup": "core",
+      "paths": ["src/platform/**"],
+      "targets": ["template_platform", "template_async_log"]
+    },
+    {
+      "id": "binding",
+      "owner": "binding",
+      "backup": "core",
+      "paths": ["src/binding/**", "gamedata/**"],
+      "targets": [
+        "template_binding",
+        "template_ingress_host",
+        "template_ingress_safetyhook",
+        "template_hook_sdk",
+        "template_l4d2_reference"
+      ]
+    },
+    {
+      "id": "extension",
+      "owner": "extension",
+      "backup": "binding",
+      "paths": ["src/extension/**", "include/extension/**", "src/smsdk_config.h"],
+      "targets": ["template_ext"]
+    },
+    {
+      "id": "interaction",
+      "owner": "extension",
+      "backup": "core",
+      "paths": ["interaction/**"],
+      "targets": []
+    },
+    {
+      "id": "tests",
+      "owner": "verify",
+      "backup": "core",
+      "paths": [
+        "tests/**",
+        "verify/**",
+        "cmake/**",
+        "bench/**",
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "scripts/check_module_boundaries.py",
+        "scripts/run_clang_tidy.py"
+      ],
+      "targets": [
+        "template_runtime",
+        "template_bench",
+        "template_hot_bench",
+        "template_tests",
+        "smoke_dispatch",
+        "template_path_tests",
+        "smoke_edge",
+        "third_party_tests",
+        "async_log_tests",
+        "contract_tests",
+        "worker_pool_tests",
+        "strong_type_tests",
+        "scope_exit_tests",
+        "protocol_kernel_tests",
+        "template_hot_tests",
+        "ingress_runtime_tests",
+        "ingress_public_header_tests",
+        "host_callback_provider_tests",
+        "ingress_vertical_host_tests",
+        "build_info_tests",
+        "template_gtest_smoke",
+        "template_interaction_tests",
+        "safetyhook_provider_tests",
+        "safetyhook_provider_u32_tests",
+        "safetyhook_provider_void_ptr_tests",
+        "l4d2_reference_data_tests",
+        "l4d2_take_damage_reference_tests",
+        "ingress_vertical_slice_tests",
+        "template_binding_fixture",
+        "template_binding_fixture_smoke"
+      ]
+    },
+    {
+      "id": "formal",
+      "owner": "formal",
+      "backup": "core",
+      "paths": ["formal/**"],
+      "targets": []
+    },
+    {
+      "id": "docs",
+      "owner": "docs",
+      "backup": "core",
+      "paths": [
+        "docs/**",
+        "README.md",
+        "AGENTS.md",
+        "CODEOWNERS",
+        ".clang-tidy",
+        ".github/**",
+        "containers/**",
+        "packaging/**",
+        "plugins/**",
+        "scripts/**"
+      ],
+      "targets": []
+    }
+  ]
+}

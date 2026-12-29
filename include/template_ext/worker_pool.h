@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <thread>
@@ -18,13 +19,22 @@ namespace template_ext
 {
 
 // Bounded worker pool implementing the TaskExecutor port. Submit() never
-// blocks (returns false when the queue is full or the pool is stopping) and
-// is safe to call from the game thread. Tasks run only on workers and must
-// not touch SourceMod/engine APIs; results travel back via an EventSink,
-// atomics or a queue drained on the game thread.
+// blocks (it locks the queue once and returns Result<TaskHandle>) and is safe
+// to call from the game thread:
+//   InvalidArgument "task is empty"          - nothing enqueued
+//   Conflict        "worker queue is full"   - backpressure, retry or drop
+//   Cancelled       "worker pool is stopping"- permanent shutdown
+//   Internal        "task allocation failed" - nothing enqueued
+// Every task gets its own child CancellationToken linked to the pool's root
+// token (Token()). Cancelling one task leaves siblings and the root alone;
+// RequestStop() cancels the root and therefore every task token.
 //
-// Destructor requests stop and joins. Do not destroy a pool from one of its
-// own worker tasks; stop it from SDK_OnUnload instead.
+// Tasks run only on workers and must not touch SourceMod/engine APIs; results
+// travel back via an EventSink, atomics or a queue drained on the game thread.
+// A TaskHandle may outlive both the task and this pool.
+//
+// Destructor requests stop and joins (Shutdown()). Do not destroy a pool from
+// one of its own worker tasks; stop it from SDK_OnUnload instead.
 class WorkerPool final : public TaskExecutor
 {
 public:
@@ -38,13 +48,8 @@ public:
     WorkerPool(const WorkerPool &) = delete;
     WorkerPool &operator=(const WorkerPool &) = delete;
 
-    [[nodiscard]] bool TrySubmit(
-        Task task STRICT_LIFETIME_CAPTURE_BY_THIS);
-    [[nodiscard]] bool Submit(
-        Task task STRICT_LIFETIME_CAPTURE_BY_THIS) override
-    {
-        return TrySubmit(std::move(task));
-    }
+    [[nodiscard]] Result<TaskHandle> Submit(
+        Task task STRICT_LIFETIME_CAPTURE_BY_THIS) override;
 
     void RequestStop() noexcept override;
     void Join() noexcept override;
@@ -60,12 +65,21 @@ public:
     {
         return workers_.size();
     }
+    // Root token. Cancelling it (directly or through RequestStop()) makes
+    // every task's child token report IsCancelled(); tasks requested to stop
+    // through their own handle do not affect it.
     [[nodiscard]] CancellationToken &Token() noexcept STRICT_LIFETIMEBOUND
     {
         return token_;
     }
 
 private:
+    struct Entry
+    {
+        Task task;
+        std::shared_ptr<TaskHandle::State> state;
+    };
+
     void Run();
     void ReportException(std::string_view message) noexcept;
 
@@ -75,7 +89,7 @@ private:
     // separate permit counter that could drift and leave workers spinning.
     mutable std::mutex mutex_;
     std::condition_variable wake_;
-    std::deque<Task> queue_;
+    std::deque<Entry> queue_;
     std::size_t capacity_;
     ExceptionHandler exception_handler_;
     std::vector<std::jthread> workers_;
