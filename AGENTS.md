@@ -7,7 +7,7 @@
 标准开发镜像（推荐；与 CI 相同）：
 
 ```bash
-docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:main
 bash scripts/dev-shell.sh           # 仓库挂载在 /work
 # 容器内：
 cmake --preset linux-release
@@ -37,7 +37,7 @@ for p in linux-32 linux-sanitize linux-sanitize-32 linux-lifetime-full linux-noa
   cmake --preset "$p" && cmake --build --preset "$p" -j && ctest --preset "$p"
 done
 
-# Windows host 构建并运行 CTest（原生 Windows runner；CI 中 Linux 测试先通过后才运行）
+# Windows host 构建并运行 CTest（原生 Windows runner）
 cmake --preset windows-host-release
 cmake --build --preset windows-host-release
 ctest --preset windows-host-release --output-on-failure
@@ -152,12 +152,14 @@ master 头文件会生成 extension API 11，服务器直接拒载。
   同步运行 `python3 scripts/check_module_boundaries.py`、`--self-test` 与
   `--owners`；门禁数据位于 `docs/architecture/`。
 
-GitHub Actions：`ci.yml` 用 actionlint 后先跑 Linux 测试，成功后运行可复用的
-Linux/Windows host 测试与构建 workflow，再由 `package-extensions.yml` 打包并生成
-SHA256SUMS；`architecture.yml` 跑边界/Z3/clang-tidy；`release.yml` 通过手动
-workflow_dispatch 统一发布扩展包与 SMX 包（要求 verified commit、校验
-checksum）。扩展包目录 root 在 `packaging/extension-layout.json` 配置，插件
-包目录在 `plugins/<name>/plugin.json` 配置；workflow 不硬编码游戏目录。
+GitHub Actions：`ci.yml` 用 actionlint 后并行运行 Linux host 测试、Linux
+扩展、Windows host 测试、Windows L4D2 扩展与 SMX 作业，再由
+`package-extensions.yml` 打包并生成 SHA256SUMS；`architecture.yml` 独立负责
+边界/Z3/clang-tidy（`ci.yml` 不再重复 tidy/Z3，只保留 `check_isa` 与
+presets/QEMU 矩阵）；`release.yml` 通过手动 workflow_dispatch 统一发布扩展包与
+SMX 包（要求 verified commit、校验 checksum）。扩展包目录 root 在
+`packaging/extension-layout.json` 配置，插件包目录在
+`plugins/<name>/plugin.json` 配置；workflow 不硬编码游戏目录。
 
 ## 不允许做的事
 

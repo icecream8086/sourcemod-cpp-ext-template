@@ -2,6 +2,8 @@ name: ci
 
 on:
   push:
+    branches: [main]
+    tags: ["alpha-*"]
   pull_request:
   workflow_dispatch:
 
@@ -41,31 +43,47 @@ jobs:
 
       - uses: ./.github/actions/ensure-dev-image
 
+      - name: Prepare ccache directory
+        run: mkdir -p .ccache
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-${{ hashFiles('containers/dev/Containerfile', 'scripts/clang-strict.sh') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-${{ hashFiles('containers/dev/Containerfile', 'scripts/clang-strict.sh') }}-
+
       - name: Host presets (native, 32-bit, sanitizer, lifetime-full, noavx)
         run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -lc '
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e CCACHE_MAXSIZE=500M \
+            -v "$PWD:/work" -v "$PWD/.ccache:/ccache" -w /work \
+            sm-cpp-dev:23 bash -lc '
             set -e
             for preset in linux-release linux-32 linux-sanitize linux-sanitize-32 \
                           linux-lifetime-full linux-noavx; do
               echo "=== $preset ==="
-              cmake --preset "$preset"
-              cmake --build --preset "$preset" -j2
+              cmake --preset "$preset" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+              cmake --build --preset "$preset" -j"$(nproc)"
               ctest --preset "$preset"
             done
-            cmake --build build/linux-release --target check_all -j2'
+            cmake --build build/linux-release --target check_isa -j"$(nproc)"'
 
       - name: QEMU 32/64-bit degradation
         run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -lc '
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e CCACHE_MAXSIZE=500M \
+            -v "$PWD:/work" -v "$PWD/.ccache:/ccache" -w /work \
+            sm-cpp-dev:23 bash -lc '
             set -e
-            cmake --build --preset linux-32 -j2
+            cmake --build --preset linux-32 -j"$(nproc)"
             bash scripts/qemu_matrix.sh build/linux-32
-            cmake --build --preset linux-release -j2
+            cmake --build --preset linux-release -j"$(nproc)"
             bash scripts/qemu_matrix.sh build/linux-release'
 
   extension-linux:
     name: Linux extension bundle
-    needs: linux
     uses: ./.github/workflows/build-linux-extension.yml
 
   plugin:
@@ -80,7 +98,6 @@ jobs:
   windows-host:
     name: Windows host build and tests
     runs-on: windows-2022
-    needs: linux
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -111,7 +128,6 @@ jobs:
 
   windows-extension-l4d2:
     name: Windows L4D2 extension build
-    needs: linux
     uses: ./.github/workflows/build-windows-extension.yml
 
   package:

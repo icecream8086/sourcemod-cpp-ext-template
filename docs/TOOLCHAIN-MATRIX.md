@@ -38,7 +38,7 @@ sanitizer/加固 flag 与“不要盲开”的边界见
 本地与 CI 使用同一个已发布镜像：
 
 ```bash
-docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:main
 bash scripts/dev-shell.sh           # 进入 /work，仓库已挂载
 ```
 
@@ -107,9 +107,9 @@ cmake --build build/linux-release --target check_all -j
 
 ## Windows 当前边界（原生 host 测试与 32 位 L4D2 功能构建）
 
-CI 的作业顺序是 **Linux 测试矩阵先跑，成功后 Windows 才并行执行**。
-Windows runner 在原生 Windows 上构建并运行 host CTest，同时构建 L4D2 扩展
-并执行 `check_package` 产物门禁：
+CI 并行运行 Linux host 测试、Linux 扩展、Windows host 测试与 Windows
+扩展；打包阶段等待两个扩展构建完成。Windows runner 在原生 Windows 上构建
+并运行 host CTest，同时构建 L4D2 扩展并执行 `check_package` 产物门禁：
 
 ```powershell
 # 在 VS 开发者环境（vcvarsall / msvc-dev-cmd）中，PATH 提供 LLVM 23 clang-cl

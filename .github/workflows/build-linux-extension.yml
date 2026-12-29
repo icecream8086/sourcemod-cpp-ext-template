@@ -60,10 +60,10 @@ jobs:
             set -e
             cmake --preset "${{ inputs.preset }}"
             cmake --build --preset "${{ inputs.preset }}" \
-              --target template_ext check_glibc check_abi check_package -j2
+              --target template_ext check_glibc check_abi check_package -j"$(nproc)"
             cmake --preset "${{ inputs.binding-preset }}"
             cmake --build --preset "${{ inputs.binding-preset }}" \
-              --target template_ext check_glibc check_abi check_package -j2'
+              --target template_ext check_glibc check_abi check_package -j"$(nproc)"'
 
       - name: Stage Linux extension artifact
         run: |

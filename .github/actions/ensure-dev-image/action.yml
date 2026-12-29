@@ -12,8 +12,7 @@ runs:
       id: image
       shell: bash
       run: |
-        hash=$(sha256sum containers/dev/Containerfile scripts/clang-strict.sh \
-               | sha256sum | cut -c1-16)
+        hash=$(bash scripts/dev-image-hash.sh)
         echo "ref=ghcr.io/${GITHUB_REPOSITORY}:${hash}" >> "$GITHUB_OUTPUT"
 
     - name: Pull dev image
