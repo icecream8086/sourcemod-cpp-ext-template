@@ -1,0 +1,10 @@
+name = "smcpp-hotreload-lean"
+defaultTargets = ["HotReload"]
+srcDir = "."
+
+[[lean_lib]]
+name = "HotReload"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

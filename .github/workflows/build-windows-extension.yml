@@ -70,6 +70,10 @@ jobs:
           ref: ee978cde412bb8720453f1f89e5748ec1449a4b3
           path: .sdk/hl2sdk
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x86
@@ -88,7 +92,7 @@ jobs:
             }
           }
 
-      - name: Configure and build Windows L4D2 32-bit extension
+      - name: Configure and build Windows L4D2 32-bit extension with artifact gate
         shell: pwsh
         env:
           SM_SDK_DIR: ${{ github.workspace }}\.sdk\sourcemod
@@ -96,7 +100,7 @@ jobs:
         run: |
           cmake --preset "${{ inputs.preset }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build --preset "${{ inputs.preset }}" --target template_ext -j 2
+          cmake --build --preset "${{ inputs.preset }}" --target template_ext check_package -j 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $buildDir = "build/${{ inputs.preset }}"
           $dll = Get-ChildItem $buildDir -Filter '${{ inputs.extension-filename }}' -Recurse | Select-Object -First 1

@@ -15,5 +15,5 @@ Checks: >-
   clang-analyzer-security.*,
   clang-analyzer-unix.*
 WarningsAsErrors: '*'
-HeaderFilterRegex: '^(include|src)/.*'
+HeaderFilterRegex: '^(include|src|tests)/.*'
 FormatStyle: none

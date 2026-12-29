@@ -1,0 +1,10 @@
+name = "smcpp-tasks-lean"
+defaultTargets = ["Tasks"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Tasks"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

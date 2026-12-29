@@ -10,6 +10,7 @@
 
 #include <smsdk_ext.h>
 
+#include <limits>
 #include <utility>
 
 namespace template_ext::binding
@@ -54,7 +55,7 @@ struct SourceModEngineBinding::ClientHooks final
     SourceModEngineBinding *owner_;
 };
 
-SourceModEngineBinding::SourceModEngineBinding() noexcept
+SourceModEngineBinding::SourceModEngineBinding()
 {
     if (playerhelpers != nullptr)
     {
@@ -75,6 +76,10 @@ std::unique_ptr<EngineBinding> SourceModEngineBinding::Create()
 
 SourceModEngineBinding::~SourceModEngineBinding()
 {
+    // Disarm leases first: any lease destroyed afterwards (including from
+    // members torn down inside this destructor) must not call back into a
+    // partially destroyed binding. Then drop the listener and the callback.
+    DisarmLeases();
     UnwatchEvents();
 }
 
@@ -83,20 +88,39 @@ EngineBindingStatus SourceModEngineBinding::Status() const
     return status_;
 }
 
-EngineEventCapabilities SourceModEngineBinding::WatchEvents(
+Result<EngineEventLease> SourceModEngineBinding::WatchEvents(
     EngineEventCallback callback)
 {
-    if (!callback || playerhelpers == nullptr)
-        return {};
+    if (!callback)
+        return Fail(ErrorKind::InvalidArgument, "engine event callback is empty");
+    if (playerhelpers == nullptr)
+        return Fail(ErrorKind::Permission, "playerhelpers interface unavailable");
     if (hooks_)
-        return capabilities_;
+        return Fail(ErrorKind::Conflict, "engine event watch is already active");
 
-    callback_ = std::move(callback);
-    auto hooks = std::make_unique<ClientHooks>(this);
-    playerhelpers->AddClientListener(hooks.get());
-    hooks_ = std::move(hooks);
-    capabilities_.client_events = true;
-    return capabilities_;
+    try
+    {
+        callback_ = std::move(callback);
+        auto hooks = std::make_unique<ClientHooks>(this);
+        hooks_ = std::move(hooks);
+        playerhelpers->AddClientListener(hooks_.get());
+        active_watch_id_ = NextWatchId();
+        capabilities_.client_events = true;
+        return MakeEventLease(active_watch_id_, capabilities_);
+    }
+    catch (...)
+    {
+        // Application code never sees an exception from registration; roll
+        // back any partially published listener/callback state.
+        IgnoreCaughtException();
+        if (hooks_ && playerhelpers != nullptr)
+            playerhelpers->RemoveClientListener(hooks_.get());
+        hooks_.reset();
+        callback_ = nullptr;
+        active_watch_id_ = 0;
+        capabilities_ = {};
+        return Fail(ErrorKind::Internal, "engine event watch registration failed");
+    }
 }
 
 void SourceModEngineBinding::UnwatchEvents() noexcept
@@ -106,6 +130,24 @@ void SourceModEngineBinding::UnwatchEvents() noexcept
     hooks_.reset();
     callback_ = nullptr;
     capabilities_ = {};
+    active_watch_id_ = 0;
+}
+
+void SourceModEngineBinding::UnwatchEventsIfCurrent(std::uint64_t watch_id) noexcept
+{
+    if (watch_id == 0 || watch_id != active_watch_id_)
+        return;
+    UnwatchEvents();
+}
+
+std::uint64_t SourceModEngineBinding::NextWatchId() noexcept
+{
+    // 0 is reserved as "no active watch"; wrap from the maximum value back to
+    // 1 (skipping 0) defensively after 2^64 watches.
+    if (last_watch_id_ == std::numeric_limits<std::uint64_t>::max())
+        last_watch_id_ = 0;
+    ++last_watch_id_;
+    return last_watch_id_;
 }
 
 void SourceModEngineBinding::OnClientEvent(EngineEvent event) noexcept

@@ -105,6 +105,30 @@ sdkhooks->AddEntityListener(this);
 `ISMEntityListener` 只有 `OnEntityCreated` / `OnEntityDestroyed`，**没有 OnSpawned**；
 需要“已 spawn”语义时，在 Created 回调里直接标 Live，或另行 hook 引擎。
 
+### 8.1 参考绑定与入站层
+
+模板另提供可选的 `EngineIngress` 入站运行时（`include/template_ext/engine_ingress.h`）
+与两个 provider：
+
+- 零 hook 的 `HostCallbackProvider`：从宿主回调/事件源接收通知，适合 SDK-free
+  测试或不需要 inline hook 的适配；
+- `SafetyHookProvider`（`TEMPLATE_EXT_HOOK_SDK=ON`）：按显式声明的函数签名安装
+  typed inline Intercept，支持 `uint64_t(uint64_t,uint64_t)`、
+  `uint32_t(uint32_t,uint32_t)` 与 `void(const void*,const void*)`，共享固定
+  detour 槽；provider 负责部分安装回滚与 fail-closed 能力报告。
+
+`Install`/`Subscribe` 返回 move-only RAII 租约（`IngressInstallLease`、
+`IngressSubscription`），析构或显式 `Release` 时精确解绑对应 hook point 或
+handler 引用；`WatchEvents` 返回 `EngineEventLease`。热路径既可以按逐事件
+订阅，也可以用 `IngressHandlerRef` 走派发环。
+
+可选的 `template_l4d2_reference`（Linux 32 位参考路径）把 gamedata、
+调用方传入的 40 位十六进制 `BuildId` 与 ELF `.symtab` 解析合成一个明确的
+验证门禁，为 `CBaseEntity::TakeDamage`（hook point `7001`、
+`event_kinds::Damage`）提供准备/运行接线；它不嵌入 BuildID 或服务器地址，
+不会自动接入 `template_ext`，payload 投影与 `OnTakeDamage` vtable hook 也尚未
+实现。API、接线示例与限制见 `docs/ENGINE-INGRESS.md`。
+
 ## 9. `ConCommand` 注册不要照抄 `g_SMAPI`
 
 没有 `SMEXT_CONF_METAMOD` 时没有 `g_SMAPI`/`g_PLAPI`。模板不默认注册

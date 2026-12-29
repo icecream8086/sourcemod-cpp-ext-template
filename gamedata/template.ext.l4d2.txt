@@ -1,0 +1,45 @@
+/**
+ * L4D2 reference gamedata subset for the typed CBaseEntity::TakeDamage hook.
+ *
+ * Linux-relevant entries extracted verbatim from the real SourceMod 1.12 /
+ * HL2SDK L4D2 reference gamedata shipped with the L4D2 server reference:
+ *   - l4d2_resolve_collision.txt lines 87-92:
+ *       "CBaseEntity::TakeDamage"
+ *       {
+ *           "library" "server"
+ *           "linux"   "@_ZN11CBaseEntity10TakeDamageERK15CTakeDamageInfo"
+ *           "windows" "<byte signature omitted here>"
+ *       }
+ *   - sdkhooks.games/game.l4d2.txt lines 43-53:
+ *       "OnTakeDamage" linux 73, "OnTakeDamage_Alive" linux 293.
+ *
+ * The Offsets entries are parsed and validated for provenance/format only;
+ * this reference binding intentionally does not resolve vtable offsets and
+ * consumes only CBaseEntity::TakeDamage. The expected server BuildID is never
+ * stored here: callers must pass an exact 40-hex expected BuildID at runtime.
+ */
+"Games"
+{
+    "left4dead2"
+    {
+        "Offsets"
+        {
+            "OnTakeDamage"
+            {
+                "linux" "73"
+            }
+            "OnTakeDamage_Alive"
+            {
+                "linux" "293"
+            }
+        }
+        "Signatures"
+        {
+            "CBaseEntity::TakeDamage"
+            {
+                "library" "server"
+                "linux" "@_ZN11CBaseEntity10TakeDamageERK15CTakeDamageInfo"
+            }
+        }
+    }
+}

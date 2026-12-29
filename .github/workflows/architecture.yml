@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   module-boundaries:
-    name: module boundaries and formal checks
+    name: module boundaries, ownership metadata and gate baselines
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,7 +23,7 @@ jobs:
           python-version: '3.12'
       - name: Install Z3
         run: python3 -m pip install z3-solver
-      - name: Check module boundaries
+      - name: Check module boundaries, owners and gate baselines
         run: |
           python3 scripts/check_module_boundaries.py
           python3 scripts/check_module_boundaries.py --self-test
@@ -36,24 +36,72 @@ jobs:
           python3 verify_distance.py
           python3 verify_sort.py
 
-  clang-tidy:
-    name: clang-tidy (project sources)
+  clang-tidy-host:
+    name: clang-tidy (host libraries and host tests)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/ensure-dev-image
-      - name: Configure compile database
+      - name: Configure compile database (host)
         run: |
           docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 \
             cmake --preset linux-release -DTEMPLATE_BUILD_BENCH=OFF
-      - name: Run clang-tidy
+      - name: Run clang-tidy (host scope)
         run: |
-          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 bash -lc '
-            set -e
-            mapfile -t files < <(python3 -c \
-              "import json; [print(e[\"file\"]) for e in json.load(open(\"build/linux-release/compile_commands.json\")) if \"/work/src/\" in e[\"file\"]]")
-            clang-tidy -p build/linux-release --quiet \
-              --warnings-as-errors="*" \
-              --extra-arg=-Wno-unknown-warning-option \
-              "${files[@]}"'
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-dev:23 \
+            python3 scripts/run_clang_tidy.py --scope host \
+              --build-dir build/linux-release --jobs 2
+
+  clang-tidy-binding:
+    name: clang-tidy (SourceMod binding and extension)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ensure-dev-image
+      - name: Build SDK layer image
+        run: |
+          docker build -f containers/sdk/Containerfile \
+            --build-arg BASE_IMAGE=sm-cpp-dev:23 \
+            -t sm-cpp-sdk:cs2-64 .
+      - name: Configure compile database (CS2 64 binding)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e SM_SDK_DIR=/opt/sdk64/sourcemod \
+            -e HL2SDK_DIR=/opt/sdk64/hl2sdk \
+            sm-cpp-sdk:cs2-64 \
+            cmake --preset extension-cs2-64-binding -DTEMPLATE_BUILD_BENCH=OFF
+      - name: Run clang-tidy (binding scope)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work sm-cpp-sdk:cs2-64 \
+            python3 scripts/run_clang_tidy.py --scope binding \
+              --build-dir build/extension-cs2-64-binding --jobs 2
+
+  clang-tidy-hook:
+    name: clang-tidy (hook/L4D2; gated on vars.SM_CPP_HOOK_SDK_IMAGE)
+    if: ${{ vars.SM_CPP_HOOK_SDK_IMAGE != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull hook SDK image
+        run: docker pull "${{ vars.SM_CPP_HOOK_SDK_IMAGE }}"
+      - name: Configure compile database (hook SDK host build)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            "${{ vars.SM_CPP_HOOK_SDK_IMAGE }}" \
+            cmake -S /work -B /work/build/hook-tidy -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE=/work/cmake/toolchains/clang-strict.cmake \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DTEMPLATE_BUILD_EXTENSION=OFF \
+              -DTEMPLATE_EXT_HOOK_SDK=ON \
+              -DTEMPLATE_HOOK_SDK_DIR=/opt/sm-cpp-hook-sdk \
+              -DBUILD_TESTING=ON -DTEMPLATE_BUILD_BENCH=OFF \
+              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Run clang-tidy (hook scope)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            "${{ vars.SM_CPP_HOOK_SDK_IMAGE }}" \
+            python3 scripts/run_clang_tidy.py --scope hook \
+              --build-dir build/hook-tidy --jobs 2

@@ -19,12 +19,12 @@ void Check(bool condition, const char *what)
 
 void TestDispatchMatrix()
 {
-    for (int bits = 0; bits < 8; ++bits)
+    for (unsigned bits = 0; bits < 8u; ++bits)
     {
         template_ext::CpuFeatures f;
-        f.sse42 = (bits & 1) != 0;
-        f.avx2 = (bits & 2) != 0;
-        f.osxsave = (bits & 4) != 0;
+        f.sse42 = (bits & 1u) != 0u;
+        f.avx2 = (bits & 2u) != 0u;
+        f.osxsave = (bits & 4u) != 0u;
         const bool usableAvx2 = f.avx2 && f.osxsave;
 
         for (int force = 0; force <= 1; ++force)

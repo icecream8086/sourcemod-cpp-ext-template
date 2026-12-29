@@ -27,9 +27,10 @@ localhost/bucket-build:dev-http-c23-uv   reference image: supplies
 localhost/sm-cpp-hook-sdk:23 = localhost/sm-cpp-sdk:cs2-64 + the hook SDK
 ```
 
-The wheel is statically linked only into `template_binding`, which is compiled
-as C++23 in that configuration (SafetyHook headers use `std::expected`); the
-extension/kernel targets stay C++20 and add no runtime `.so` dependency.
+The wheel is a standalone static asset exposed as the `template_hook_sdk`
+`INTERFACE` target. Hook-enabled binding targets are compiled as C++23
+(SafetyHook headers use `std::expected`); the extension and kernel targets stay
+C++20 and add no runtime `.so` dependency.
 
 ## Build
 
@@ -59,13 +60,24 @@ cmake --build --preset extension-cs2-64-binding \
   --target template_ext check_glibc check_abi check_package -j2
 ```
 
-`TEMPLATE_EXT_HOOK_SDK=ON` requires `TEMPLATE_EXT_ENGINE_BINDING=ON`. The
-configure step fails early with the missing path if the header or the
-architecture-specific archives are absent. Only `src/binding/` may include
-`<safetyhook.hpp>` / `Zydis.h`; the architecture self-test enforces this.
+`TEMPLATE_EXT_HOOK_SDK=ON` does not require `TEMPLATE_EXT_ENGINE_BINDING=ON` or
+`TEMPLATE_BUILD_EXTENSION=ON`. The configure step fails early when the header or
+the architecture-specific archives are absent. Only `src/binding/` may include
+`<safetyhook.hpp>` / `Zydis.h`; the standalone test fixture is the explicit
+exception and the architecture self-test enforces this boundary.
 
-This layer gives downstream binding code the wheel and link flags. The template
-itself ships no inline/MidHook targets or game offsets: add verified gate code
-inside `src/binding/` following `sourcemod-lobby-guard`'s `docs/HOOK-SDK.md`
-(full rollback on partial install, fail-closed capabilities, RAII `ScopeExit`
-restore of per-request state).
+With the asset available, CMake adds:
+
+- `template_hook_sdk` — the `INTERFACE` include/link asset;
+- `template_ingress_safetyhook` — the C++23 typed inline provider for
+  `uint64_t(uint64_t,uint64_t)`, `uint32_t(uint32_t,uint32_t)` and
+  `void(const void*,const void*)` signatures;
+- `template_l4d2_reference` — the optional Linux i386 reference binding using
+  gamedata, a caller-supplied BuildID and ELF `.symtab` validation; it is never
+  linked into `template_ext` or `template_runtime`;
+- the optional `template_binding_fixture` test consumer plus its smoke test.
+
+The template ships no game offsets or automatic production hook wiring.
+Verified gate code belongs in `src/binding/`, with rollback on partial install,
+fail-closed capabilities and RAII cleanup. See `docs/ENGINE-INGRESS.md` for the
+provider API, reference-binding flow, support matrix and remaining limits.

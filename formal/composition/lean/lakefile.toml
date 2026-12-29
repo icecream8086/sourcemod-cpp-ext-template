@@ -1,0 +1,10 @@
+name = "smcpp-composition-lean"
+defaultTargets = ["Composition"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Composition"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

@@ -3,9 +3,9 @@
 #include "template_ext/ignore_exception.h"
 #include "template_ext/scope_exit.h"
 
-#include <chrono>
 #include <cstdio>
 #include <exception>
+#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -36,16 +36,46 @@ WorkerPool::~WorkerPool()
     Shutdown();
 }
 
-bool WorkerPool::TrySubmit(Task task)
+Result<TaskHandle> WorkerPool::Submit(Task task)
 {
     if (!task)
-        return false;
-    std::lock_guard lock(mutex_);
-    if (stop_.load(std::memory_order_relaxed) || queue_.size() >= capacity_)
-        return false;
-    queue_.push_back(std::move(task));
+        return Fail(ErrorKind::InvalidArgument, "task is empty");
+
+    // Per-task state: a child token whose parent is the pool's root token,
+    // plus the task status. Both allocations happen before the queue lock;
+    // any failure leaves the queue untouched and destroys `task` on return.
+    std::shared_ptr<TaskHandle::State> state;
+    try
+    {
+        state = std::make_shared<TaskHandle::State>(
+            CancellationToken::Child(token_));
+    }
+    catch (...)
+    {
+        return Fail(ErrorKind::Internal, "task allocation failed");
+    }
+
+    {
+        std::lock_guard lock(mutex_);
+        if (stop_.load(std::memory_order_relaxed))
+            return Fail(ErrorKind::Cancelled, "worker pool is stopping");
+        if (queue_.size() >= capacity_)
+            return Fail(ErrorKind::Conflict, "worker queue is full");
+        try
+        {
+            // Keep our own reference so the returned handle observes the same
+            // state after the entry is enqueued.
+            queue_.push_back(Entry{std::move(task), state});
+        }
+        catch (...)
+        {
+            // deque::push_back leaves the queue unchanged when the allocation
+            // fails; the temporary entry (and its captures) is destroyed.
+            return Fail(ErrorKind::Internal, "task allocation failed");
+        }
+    }
     wake_.notify_one();
-    return true;
+    return TaskHandle(std::move(state));
 }
 
 void WorkerPool::RequestStop() noexcept
@@ -53,10 +83,21 @@ void WorkerPool::RequestStop() noexcept
     {
         std::lock_guard lock(mutex_);
         stop_.store(true, std::memory_order_relaxed);
-        // Queued tasks are not started after stop; release their captures
-        // now rather than keeping them alive until the pool is destroyed.
+        // Queued tasks are not started after stop: mark them Cancelled and
+        // release their captures now instead of keeping them alive until the
+        // pool is destroyed.
+        for (Entry &entry : queue_)
+        {
+            if (!entry.state)
+                continue;
+            TaskStatus expected = TaskStatus::Queued;
+            entry.state->status.compare_exchange_strong(
+                expected, TaskStatus::Cancelled, std::memory_order_acq_rel);
+        }
         queue_.clear();
     }
+    // The root token is cancelled after the queue is cleared. Tasks that are
+    // already Running observe it through their child token's parent chain.
     token_.RequestCancel();
     wake_.notify_all();
 }
@@ -115,7 +156,7 @@ void WorkerPool::Run()
 {
     while (true)
     {
-        Task task;
+        Entry entry;
         {
             std::unique_lock lock(mutex_);
             wake_.wait(lock, [this] {
@@ -124,25 +165,55 @@ void WorkerPool::Run()
             });
             if (stop_.load(std::memory_order_relaxed))
                 return;
-            task = std::move(queue_.front());
+            entry = std::move(queue_.front());
             queue_.pop_front();
+
+            // Decide Queued -> Running/Cancelled while still holding the lock
+            // so RequestStop cannot interleave between the check and the
+            // transition. A stop already requested cancels the root token,
+            // which the child token observes through its parent chain.
+            if (!entry.state || entry.state->cancellation.IsCancelled())
+            {
+                if (entry.state)
+                {
+                    entry.state->status.store(TaskStatus::Cancelled,
+                                              std::memory_order_release);
+                }
+                entry.task = nullptr;
+                continue;
+            }
+            entry.state->status.store(TaskStatus::Running,
+                                      std::memory_order_release);
         }
 
-        if (token_.IsCancelled())
-            continue;
         try
         {
-            if (task)
-                task(token_);
+            entry.task(entry.state->cancellation);
         }
         catch (const std::exception &error)
         {
+            // Release the captured state before publishing the terminal
+            // status so observers never see Failed while captures are alive.
+            entry.task = nullptr;
+            entry.state->status.store(TaskStatus::Failed,
+                                      std::memory_order_release);
             ReportException(error.what());
+            continue;
         }
         catch (...)
         {
+            entry.task = nullptr;
+            entry.state->status.store(TaskStatus::Failed,
+                                      std::memory_order_release);
             ReportException("unknown exception");
+            continue;
         }
+        // Cooperative early exit (task observed cancellation and returned
+        // normally) is still Succeeded: the executor cannot tell it apart
+        // from a full completion, and must not guess.
+        entry.task = nullptr;
+        entry.state->status.store(TaskStatus::Succeeded,
+                                  std::memory_order_release);
     }
 }
 

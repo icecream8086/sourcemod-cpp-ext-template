@@ -13,11 +13,13 @@ endif()
 set(TEMPLATE_CXX_STANDARD "20" CACHE STRING "C++ standard for host code and the extension (must be 20)")
 option(TEMPLATE_BUILD_EXTENSION "Build the SourceMod extension target (needs SM/HL2 SDK)" ON)
 option(TEMPLATE_BUILD_BENCH "Build host-side benchmark" ON)
+option(TEMPLATE_BUILD_HOT_BENCH
+    "Build test-only hot-path benchmarks (bench/hot; default OFF)" OFF)
 option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
 option(TEMPLATE_EXT_ENGINE_BINDING
     "Compile the reference SourceMod engine binding into the extension" OFF)
 option(TEMPLATE_EXT_HOOK_SDK
-    "Link the prebuilt SafetyHook/Zydis hook SDK into template_binding" OFF)
+    "Expose the prebuilt SafetyHook/Zydis static SDK as template_hook_sdk" OFF)
 set(TEMPLATE_HOOK_SDK_DIR "/opt/sm-cpp-hook-sdk" CACHE PATH
     "Prebuilt SafetyHook/Zydis SDK (headers + lib/linux32 + lib/linux64)")
 option(TEMPLATE_DISABLE_AVX2 "Compile the AVX2 variant as scalar fallback" OFF)
@@ -84,15 +86,6 @@ if(WIN32 AND TEMPLATE_EXT_ENGINE_BINDING)
     message(FATAL_ERROR
         "TEMPLATE_EXT_ENGINE_BINDING is not yet supported by the Windows "
         "extension target; disable it for the first Windows functional build.")
-endif()
-if(TEMPLATE_EXT_HOOK_SDK AND NOT TEMPLATE_EXT_ENGINE_BINDING)
-    message(FATAL_ERROR
-        "TEMPLATE_EXT_HOOK_SDK=ON requires TEMPLATE_EXT_ENGINE_BINDING=ON "
-        "(the hook SDK is linked into template_binding).")
-endif()
-if(TEMPLATE_EXT_HOOK_SDK AND NOT TEMPLATE_BUILD_EXTENSION)
-    message(FATAL_ERROR
-        "TEMPLATE_EXT_HOOK_SDK=ON requires TEMPLATE_BUILD_EXTENSION=ON.")
 endif()
 if(TEMPLATE_LIFETIME_FULL AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR

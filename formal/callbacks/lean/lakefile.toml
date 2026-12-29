@@ -1,0 +1,14 @@
+name = "smcpp-callbacks-lean"
+defaultTargets = ["Callbacks"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Callbacks"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"
+
+[[require]]
+name = "smcpp-composition-lean"
+path = "../../composition/lean"

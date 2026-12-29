@@ -1,0 +1,10 @@
+name = "smcpp-ingress-lean"
+defaultTargets = ["Ingress"]
+srcDir = "."
+
+[[lean_lib]]
+name = "Ingress"
+
+[[require]]
+name = "cslib"
+path = "/workspace/cslib"

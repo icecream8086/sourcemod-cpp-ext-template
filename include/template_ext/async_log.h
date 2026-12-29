@@ -1,6 +1,7 @@
 #pragma once
 
 #include "template_ext/event_sink.h"
+#include "template_ext/path_types.h"
 #include "template_ext/result.h"
 
 #include <cstddef>
@@ -11,11 +12,15 @@
 namespace template_ext
 {
 
+// AsyncLog configuration. `path` is a validated LogPath (never empty); build
+// the path with LogPath::From(...) first. Because LogPath has no default
+// constructor this aggregate has no default constructor either:
+//   AsyncLogConfig config{*LogPath::From(path), 64, LogLevel::Info};
 struct AsyncLogConfig
 {
     // Create the file during Start(). Call Start() from SDK_OnLoad /
     // SDK_OnAllLoaded, never from an entity callback.
-    std::string path;
+    LogPath path;
     std::size_t queue_size = 8192;
     LogLevel level = LogLevel::Info;
     bool truncate = false;
@@ -33,7 +38,9 @@ struct AsyncLogConfig
 //
 // AsyncLog is one concrete EventSink adapter: kernel/application code only
 // sees EventSink&, while the composition root decides whether the concrete
-// sink is AsyncLog or NullEventSink.
+// sink is AsyncLog or NullEventSink. Publish(Event) consumes all three event
+// kinds (LogEvent as-is, ProgressEvent as Info "[progress] ...",
+// TraceEvent as Debug "[trace] ...") through the same single queue and file.
 class AsyncLog final : public EventSink
 {
 public:
@@ -43,7 +50,8 @@ public:
     AsyncLog(const AsyncLog &) = delete;
     AsyncLog &operator=(const AsyncLog &) = delete;
 
-    // InvalidArgument for an empty path or a logger that is already started;
+    // InvalidArgument for a logger that is already started (an empty path
+    // cannot be represented by LogPath; LogPath::From("") reports it);
     // Io when the underlying sink cannot be opened. Never throws.
     [[nodiscard]] Result<void> Start(const AsyncLogConfig &config);
     void Stop() noexcept;
@@ -57,7 +65,8 @@ public:
     void Error(std::string_view message) noexcept { Log(LogLevel::Error, message); }
     void Flush() noexcept;
 
-    void Publish(const LogEvent &event) noexcept override;
+    using EventSink::Publish;
+    void Publish(const Event &event) noexcept override;
 
 private:
     struct Impl;

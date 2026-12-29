@@ -50,6 +50,38 @@
 依赖只能从外向内：**内核/平台永远不链接适配器，也不链接 `template_runtime`**。
 `template_runtime` 只是给测试和组合根用的聚合，不是业务模块可以依赖的东西。
 
+## 热路径运行时层（`protocol` / `ingress` / `hot`）
+
+在原有 ISA、平台适配器与扩展胶水之外，模板提供三个 SDK-free 运行时层：
+
+| target | 类型 | 职责 | 允许依赖 |
+|---|---|---|---|
+| `template_protocol` | `STATIC` | 强类型会话/句柄/epoch、任务票号与提交门禁；`BasicProtocolKernel` 与原地 `InPlaceProtocolKernel` | `template_contracts` |
+| `template_ingress` | `STATIC` | `EngineIngress`：安装/订阅租约、provider seam、队列与安全点派发 | `template_contracts` |
+| `template_ingress_host` | `STATIC` | 零 hook 的 Host callback provider 核心 | `template_ingress` |
+| `template_hot` | `STATIC` | 固定容量 `HotWorld`、`HotView`、命令缓冲、定时器与 tick 流水 | `template_contracts`、`template_protocol` |
+
+边界规则：
+
+- `template_protocol` 不依赖 SDK、线程池、日志或热世界；身份/世代/epoch 的
+  唯一权威在协议内核。
+- `EngineIngress` 的控制面在 `src/runtime/ingress/`；`src/binding/ingress/`
+  只实现 provider/适配器，`src/binding/` 是唯一接触 SourceMod/HL2SDK 与
+  SafetyHook/Zydis 的目录。`IngressEvent` 是同步控制流，不属于 `EventSink` 的
+  异步诊断 `Event`。
+- `template_hot` 只读协议内核的 `SlotMeta`/`Epoch`，不签发第二套身份；它不被
+  `template_runtime`/`template_ext`/`template_binding`/发布包链接。热入口的
+  固定布局、借用规则和禁止项见 `docs/architecture/PHASE4-HOT-API.md`。
+- 可选的 L4D2 reference binding（`template_l4d2_reference`）和 typed
+  SafetyHook provider（`template_ingress_safetyhook`）只在显式开启
+  `TEMPLATE_EXT_HOOK_SDK=ON` 时构建，不进入默认 `template_ext`。
+- `interaction/` 是可选的 MVC 示例层，只允许依赖公开端口与标准库，不进入
+  内核、绑定或扩展胶水；规则见 `docs/architecture/INTERACTION-LAYER.md`。
+
+`scripts/check_module_boundaries.py` 的 R1–R9 与 `--self-test` 校验这些依赖方向、
+CMake target/源归属、tidy 覆盖与所有权元数据；详细的 ingress/provider API 与
+安全限制见 `docs/ENGINE-INGRESS.md`。
+
 ## 十条约束在模板里的落点
 
 ### 1. 先定模块与依赖方向

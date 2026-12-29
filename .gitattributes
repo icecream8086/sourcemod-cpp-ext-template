@@ -10,3 +10,6 @@ CMakeLists.txt text eol=lf
 *.hpp text eol=lf
 *.yml text eol=lf
 *.md text eol=lf
+
+# Preserve exact bytes of formal model sources and toolchain files.
+formal/** -text

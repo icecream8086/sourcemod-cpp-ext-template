@@ -10,3 +10,10 @@ compile_commands.json
 .cache/
 __pycache__/
 *.pyc
+
+# Formal model build products
+.lake/
+*.olean
+*.ilean
+*.trace
+formal/**/artifacts/

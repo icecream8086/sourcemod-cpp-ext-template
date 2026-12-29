@@ -100,9 +100,26 @@
         "TEMPLATE_BUILD_EXTENSION": "ON",
         "TEMPLATE_ARCH": "32",
         "TEMPLATE_GLIBC_MAX": "2.31",
+        "TEMPLATE_SM_API_MAX": "8",
         "SM_SDK_DIR": "$env{SM_SDK_DIR}",
         "HL2SDK_DIR": "$env{HL2SDK_DIR}",
         "MMSOURCE_DIR": "$env{MMSOURCE_DIR}"
+      }
+    },
+    {
+      "name": "extension-l4d2-32-binding",
+      "displayName": "L4D2 32-bit extension with EngineBinding",
+      "inherits": "extension-l4d2-32",
+      "cacheVariables": {
+        "TEMPLATE_EXT_ENGINE_BINDING": "ON"
+      }
+    },
+    {
+      "name": "extension-l4d2-32-binding-hook",
+      "displayName": "L4D2 32-bit extension with EngineBinding + hook SDK (hook-sdk image)",
+      "inherits": "extension-l4d2-32-binding",
+      "cacheVariables": {
+        "TEMPLATE_EXT_HOOK_SDK": "ON"
       }
     },
     {
@@ -170,6 +187,8 @@
     {"name": "linux-lifetime-full", "configurePreset": "linux-lifetime-full"},
     {"name": "linux-noavx", "configurePreset": "linux-noavx"},
     {"name": "extension-l4d2-32", "configurePreset": "extension-l4d2-32"},
+    {"name": "extension-l4d2-32-binding", "configurePreset": "extension-l4d2-32-binding"},
+    {"name": "extension-l4d2-32-binding-hook", "configurePreset": "extension-l4d2-32-binding-hook"},
     {"name": "extension-cs2-64", "configurePreset": "extension-cs2-64"},
     {"name": "extension-cs2-64-binding", "configurePreset": "extension-cs2-64-binding"},
     {"name": "windows-host-release", "configurePreset": "windows-host-release"},
@@ -184,6 +203,8 @@
     {"name": "linux-lifetime-full", "configurePreset": "linux-lifetime-full", "output": {"outputOnFailure": true}},
     {"name": "linux-noavx", "configurePreset": "linux-noavx", "output": {"outputOnFailure": true}},
     {"name": "extension-l4d2-32", "configurePreset": "extension-l4d2-32", "output": {"outputOnFailure": true}},
+    {"name": "extension-l4d2-32-binding", "configurePreset": "extension-l4d2-32-binding", "output": {"outputOnFailure": true}},
+    {"name": "extension-l4d2-32-binding-hook", "configurePreset": "extension-l4d2-32-binding-hook", "output": {"outputOnFailure": true}},
     {"name": "extension-cs2-64", "configurePreset": "extension-cs2-64", "output": {"outputOnFailure": true}},
     {"name": "extension-cs2-64-binding", "configurePreset": "extension-cs2-64-binding", "output": {"outputOnFailure": true}},
     {"name": "windows-host-release", "configurePreset": "windows-host-release", "output": {"outputOnFailure": true}}

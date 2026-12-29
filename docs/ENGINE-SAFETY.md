@@ -95,15 +95,40 @@ sudo -n -u smdev bash scripts/build-hook-sdk-image.sh
 CMake 选项：
 
 - `-DTEMPLATE_EXT_ENGINE_BINDING=ON` 启用 `template_binding`；
-- 再加 `-DTEMPLATE_EXT_HOOK_SDK=ON` 才会添加 `template_hook_sdk` 接口 target，
-  把 `SafetyHook`/`Zydis` 头作为 `SYSTEM PRIVATE` include、静态库只链接到
-  `template_binding`；只有这个 target 会被提升为 C++23。
-- `TEMPLATE_HOOK_SDK_DIR` 默认 `/opt/sm-cpp-hook-sdk`；缺少
-  `include/safetyhook.hpp` 或当前架构的静态库时 configure 直接失败。
+- `-DTEMPLATE_EXT_HOOK_SDK=ON` 创建 `template_hook_sdk` INTERFACE 资产，以及
+  C++23 的 `template_ingress_safetyhook` 与可选 `template_l4d2_reference`
+  target。`TEMPLATE_EXT_HOOK_SDK=ON` 不再要求同时启用
+  `TEMPLATE_EXT_ENGINE_BINDING` 或扩展构建；
+- `TEMPLATE_HOOK_SDK_DIR` 指向包含 `include/safetyhook.hpp`、
+  `include/Zydis.h` 及当前架构 `lib/linux32|64/lib{safetyhook,Zydis}.a` 的
+  SDK 目录；缺少文件时 configure 直接失败。
 
 模板本身不携带 hook 逻辑；下游把需要验证的 gate/hook 代码放进
 `src/binding/`，用 `ScopeExit` 处理部分安装失败后的回滚，并用
 `EngineBindingStatus`/capability 保持 fail-closed。
+
+## 入站 Provider（`EngineIngress`）
+
+`include/template_ext/engine_ingress.h` 提供引擎事件的入站控制面：
+
+- `EngineIngress::Install` 返回 `Result<IngressInstallLease>`，由
+  `IngressInstallRequest` 声明 hook point、模式（Observe/Intercept）与能力；
+  `Subscribe` 接收 handler 并返回 move-only `IngressSubscription`，可按
+  `entry_id` 精确释放；`Detach`/`Unsubscribe` 在控制面完成权威变更。
+- `EmitEvent`、`PostEvent`、`DrainSafePoint` 负责派发；热侧使用
+  `IngressEvent`（内联参数缓冲、固定最大参数数，不分配字符串）和
+  `IngressHandlerRef`，`IngressHandler` 为同步回调。`IngressEvent` 不是日志
+  事件，不进入 `EventSink` 的异步队列。
+- `HostCallbackProvider` 是零 hook 的 SDK-free provider；`SafetyHookProvider`
+  在 `TEMPLATE_EXT_HOOK_SDK=ON` 时提供三种显式函数签名的 typed inline
+  Intercept 与共享固定 detour 槽。两者都通过私有 provider seam 接入
+  `EngineIngress`，业务/内核只依赖 `engine_ingress.h`。
+- 引擎能力始终 fail-closed：缺失接口、BuildID 不匹配、符号解析失败或安装
+  部分失败时，不会留下半套 hook；调用方须检查 `IngressStatus` 与返回的
+  `Result`/错误。
+
+完整 API、provider 能力矩阵、`template_l4d2_reference` 的 gamedata/BuildID/ELF
+门禁、接线示例和已知限制见 `docs/ENGINE-INGRESS.md`。
 
 ## 可观测性与 fail-closed
 
