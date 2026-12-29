@@ -77,7 +77,7 @@ third_party/manifest.json  third-party source/license/usage inventory
 
 ```bash
 # standard toolchain (Debian 12 + Clang 23 + 32-bit + sanitizers + z3/qemu)
-docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:main
 bash scripts/dev-shell.sh
 # inside the image: /work is this repository
 cmake --preset linux-release
@@ -133,11 +133,14 @@ and extension ABI/GLIBC/package checks when the extension target exists.
 
 ### GitHub Actions (bucket-sync-inspired workflow set)
 
-- `.github/workflows/ci.yml`: `actionlint` → Linux host/ABI tests → reusable
-  Linux extension, Windows host tests and Windows L4D2 32-bit build (Linux
-  first) → package extension artifacts;
+- `.github/workflows/ci.yml`: `actionlint`, Linux host/ABI tests, reusable
+  Linux extension, Windows host tests, Windows L4D2 32-bit build and pure-SMX
+  jobs run in parallel; package jobs wait for their extension/plugin inputs;
 - `.github/workflows/architecture.yml`: module boundaries, third-party manifest,
-  Z3 formal checks and clang-tidy (`.clang-tidy` derived from bucket-sync);
+  Z3 formal checks and clang-tidy (`.clang-tidy` derived from bucket-sync).
+  It owns the clang-tidy and Z3 gates, so `ci.yml` keeps the multi-config
+  CTest/QEMU matrix and the `check_isa` target without running `check_all`'s
+  duplicate tidy/Z3 work;
 - `.github/workflows/build-linux-extension.yml` /
   `build-windows-extension.yml`: reusable build workflows that upload extension
   artifacts (`template-extension-linux-cs2-64` and
@@ -154,7 +157,9 @@ and extension ABI/GLIBC/package checks when the extension target exists.
   `softprops/action-gh-release`;
 - `.github/actions/ensure-dev-image` and
   `.github/actions/setup-clang-cl-23`: shared composite actions for the
-  content-hash dev image and pinned LLVM 23.
+  content-hash dev image (via `scripts/dev-image-hash.sh`) and pinned LLVM 23.
+  The image workflow rebuilds only when the Containerfile or strict wrapper
+  changes; the ensure action pulls the published image or builds it on a miss.
 
 The reusable build/package workflows accept `preset`, extension/autoload
 filenames, package names and artifact names as inputs, and expose artifact
@@ -189,9 +194,9 @@ or remove extension jobs/workflows for a pure-plugin project.
 
 ### Windows (native host tests and functional extension build)
 
-Windows CI runs the full Linux test matrix first, then uses native
-`windows-2022` runners for Windows host tests and the L4D2 extension build.
-Windows paths:
+Linux host tests, Windows host tests and both extension builds run as parallel
+CI jobs; packaging waits for both extension builds. Windows uses native
+`windows-2022` runners:
 
 - host tests: `TEMPLATE_BUILD_EXTENSION=OFF` (`windows-host-release`) builds
   the tests and runs them natively with CTest;

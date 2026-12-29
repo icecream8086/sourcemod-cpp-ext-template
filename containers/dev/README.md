@@ -28,7 +28,7 @@ podman run --rm -it \
   -v "$PWD:/work" -w /work \
   -v /path/to/sourcemod:/sdk/sourcemod:ro \
   -v /path/to/hl2sdk:/sdk/hl2sdk:ro \
-  ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1 bash
+  ghcr.io/icecream8086/sourcemod-cpp-ext-template:main bash
 ```
 
 The same image is the default for `scripts/dev-shell.sh`,
@@ -52,10 +52,10 @@ publish also gets a content-hash tag (`Containerfile` + `clang-strict.sh`),
 which CI uses to pull the image instead of rebuilding it:
 
 ```bash
-docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+docker pull ghcr.io/icecream8086/sourcemod-cpp-ext-template:main
 # or use it directly:
 docker run --rm -it -v "$PWD:/work" -w /work \
-  ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1 bash
+  ghcr.io/icecream8086/sourcemod-cpp-ext-template:main bash
 ```
 
 The script defaults to the Tsinghua Debian and LLVM mirrors because they are

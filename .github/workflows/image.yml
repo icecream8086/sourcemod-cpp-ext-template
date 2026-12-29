@@ -4,12 +4,15 @@ on:
   push:
     branches: ["main"]
     tags: ["alpha-*"]
+    paths:
+      - containers/dev/Containerfile
+      - scripts/clang-strict.sh
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag (e.g. alpha-0.0.1)"
+        description: "Image tag (e.g. main)"
         required: true
-        default: "alpha-0.0.1"
+        default: "main"
 
 permissions:
   contents: read
@@ -28,8 +31,7 @@ jobs:
         id: meta
         shell: bash
         run: |
-          hash=$(sha256sum containers/dev/Containerfile scripts/clang-strict.sh \
-                 | sha256sum | cut -c1-16)
+          hash=$(bash scripts/dev-image-hash.sh)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             tag="${{ inputs.tag }}"
           else

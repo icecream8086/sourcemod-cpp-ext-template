@@ -100,7 +100,7 @@ jobs:
         run: |
           cmake --preset "${{ inputs.preset }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build --preset "${{ inputs.preset }}" --target template_ext check_package -j 2
+          cmake --build --preset "${{ inputs.preset }}" --target template_ext check_package --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $buildDir = "build/${{ inputs.preset }}"
           $dll = Get-ChildItem $buildDir -Filter '${{ inputs.extension-filename }}' -Recurse | Select-Object -First 1

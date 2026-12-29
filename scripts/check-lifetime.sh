@@ -8,7 +8,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-image=${IMAGE:-ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1}
+image=${IMAGE:-ghcr.io/icecream8086/sourcemod-cpp-ext-template:main}
 podman_cmd=${PODMAN_CMD:-podman}
 work=$(mktemp -d "${TMPDIR:-/tmp}/template-lifetime.XXXXXX")
 chmod 777 "$work"
