@@ -4,14 +4,25 @@
 
 #if defined(TEMPLATE_EXT_ENGINE_BINDING)
 #include "binding/ingress/host_callback_provider.h"
+#include "sourcemod_convar_binding.h"
 #include "sourcemod_engine_binding.h"
+#include "sourcemod_log_sink.h"
+#include "sourcemod_plugin_bridge.h"
 
 #include <memory>
 #include <utility>
 #endif
 
+#include "template_ext/composite_sink.h"
+
 #if defined(TEMPLATE_EXT_HAS_ASYNC_LOG)
 #include "template_ext/async_log.h"
+#endif
+
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+#ifndef TEMPLATE_EXT_DEFAULT_SHELL_PLUGIN
+#define TEMPLATE_EXT_DEFAULT_SHELL_PLUGIN "template_shell.smx"
+#endif
 #endif
 
 namespace template_ext::extension
@@ -31,9 +42,13 @@ Runtime::Runtime(Runtime &&other) noexcept
 #if defined(TEMPLATE_EXT_ENGINE_BINDING)
       engine(std::move(other.engine)),
       ingress(std::move(other.ingress)),
+      shell(std::move(other.shell)),
+      shell_bridge(std::move(other.shell_bridge)),
+      convars(std::move(other.convars)),
 #endif
       event_sink(std::move(other.event_sink)),
-      log_error(std::move(other.log_error))
+      log_error(std::move(other.log_error)),
+      host_log_active(other.host_log_active)
 {
 }
 
@@ -48,9 +63,13 @@ Runtime &Runtime::operator=(Runtime &&other) noexcept
 #if defined(TEMPLATE_EXT_ENGINE_BINDING)
     engine = std::move(other.engine);
     ingress = std::move(other.ingress);
+    shell = std::move(other.shell);
+    shell_bridge = std::move(other.shell_bridge);
+    convars = std::move(other.convars);
 #endif
     event_sink = std::move(other.event_sink);
     log_error = std::move(other.log_error);
+    host_log_active = other.host_log_active;
     return *this;
 }
 
@@ -62,9 +81,15 @@ void Runtime::Shutdown() noexcept
     // listeners). Downstream services that own a WorkerPool must shut it down
     // before calling Runtime::Shutdown() so worker diagnostics can still use
     // the sink.
+    shell_bridge.reset();
+    if (shell != nullptr)
+        shell->Shutdown();
+    shell.reset();
+    convars.reset();
     ingress.reset();
     engine.reset();
 #endif
+    host_log_active = false;
     // Sink last: AsyncLog::Stop drains its queue and joins the log worker.
     event_sink.reset();
 }
@@ -76,16 +101,18 @@ Runtime MakeRuntime(RuntimeOptions options)
     runtime.distance = SelectDistanceBatchFn(runtime.features, options.force_scalar);
     runtime.using_avx2 = runtime.distance == &DistanceBatchAVX2;
 
+    std::unique_ptr<EventSink> async_sink;
 #if defined(TEMPLATE_EXT_HAS_ASYNC_LOG)
     if (options.log_path.has_value())
     {
         try
         {
             auto logger = std::make_unique<AsyncLog>();
-            Result<void> started =
-                logger->Start(AsyncLogConfig{*options.log_path});
+            AsyncLogConfig config{*options.log_path};
+            config.level = options.log_level;
+            Result<void> started = logger->Start(config);
             if (started.has_value())
-                runtime.event_sink = std::move(logger);
+                async_sink = std::move(logger);
             else
                 runtime.log_error = started.error();
         }
@@ -121,6 +148,66 @@ Runtime MakeRuntime(RuntimeOptions options)
         }
     }
 #endif
+
+    std::unique_ptr<EventSink> host_sink;
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+    if (options.sourcemod_log || options.console_log)
+    {
+        try
+        {
+            auto logger = std::make_unique<binding::SourceModLogSink>();
+            binding::SourceModLogSinkConfig config;
+            config.min_level = options.log_level;
+            config.sourcemod_log = options.sourcemod_log;
+            config.console = options.console_log;
+            Result<void> started = logger->Start(config);
+            if (started.has_value())
+                host_sink = std::move(logger);
+            else if (!runtime.log_error.has_value())
+                runtime.log_error = started.error();
+        }
+        catch (...)
+        {
+            IgnoreCaughtException();
+            if (!runtime.log_error.has_value())
+            {
+                try
+                {
+                    runtime.log_error = Error{
+                        ErrorKind::Internal,
+                        "SourceMod log sink initialization failed"};
+                }
+                catch (...)
+                {
+                    IgnoreCaughtException();
+                }
+            }
+        }
+    }
+#endif
+
+    if (async_sink != nullptr && host_sink != nullptr)
+    {
+        try
+        {
+            runtime.event_sink =
+                CompositeSink::Create(std::move(async_sink), std::move(host_sink));
+            runtime.host_log_active = true;
+        }
+        catch (...)
+        {
+            IgnoreCaughtException();
+        }
+    }
+    else if (async_sink != nullptr)
+    {
+        runtime.event_sink = std::move(async_sink);
+    }
+    else if (host_sink != nullptr)
+    {
+        runtime.event_sink = std::move(host_sink);
+        runtime.host_log_active = true;
+    }
 
 #if defined(TEMPLATE_EXT_ENGINE_BINDING)
     try
@@ -168,6 +255,67 @@ Runtime MakeRuntime(RuntimeOptions options)
         // extension reports the unavailable status on load.
         IgnoreCaughtException();
         runtime.ingress.reset();
+    }
+
+#if defined(TEMPLATE_EXT_CONVAR_BINDING)
+    try
+    {
+        runtime.convars = binding::SourceModConVarBinding::Create();
+    }
+    catch (...)
+    {
+        // Allocation failure leaves the port null; every caller gates on it.
+        IgnoreCaughtException();
+        runtime.convars.reset();
+    }
+#endif
+
+    // Thin-shell lifecycle: the SDK-free session is created first, then the
+    // SourceMod plugin listener bridge that drives it. A failure to install
+    // the listener leaves the session permanently silent (fail-closed); it
+    // never blocks extension loading.
+    try
+    {
+        runtime.shell = std::make_unique<ShellSession>();
+        std::string shell_filename;
+        if (options.shell_plugin.has_value())
+            shell_filename = *options.shell_plugin;
+        else
+            shell_filename = TEMPLATE_EXT_DEFAULT_SHELL_PLUGIN;
+
+        if (!shell_filename.empty())
+        {
+            binding::ShellPluginIdentity identity;
+            identity.filename = std::move(shell_filename);
+            Result<std::unique_ptr<binding::SourceModPluginBridge>> bridge =
+                binding::SourceModPluginBridge::Create(
+                    std::move(identity), *runtime.shell, nullptr);
+            if (bridge.has_value())
+            {
+                runtime.shell_bridge = std::move(bridge.value());
+            }
+            else if (!runtime.log_error.has_value())
+            {
+                runtime.log_error = bridge.error();
+            }
+        }
+    }
+    catch (...)
+    {
+        IgnoreCaughtException();
+        runtime.shell_bridge.reset();
+        if (!runtime.log_error.has_value())
+        {
+            try
+            {
+                runtime.log_error = Error{
+                    ErrorKind::Internal, "thin-shell bridge initialization failed"};
+            }
+            catch (...)
+            {
+                IgnoreCaughtException();
+            }
+        }
     }
 #endif
     return runtime;

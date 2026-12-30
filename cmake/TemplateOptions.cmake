@@ -18,6 +18,10 @@ option(TEMPLATE_BUILD_HOT_BENCH
 option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
 option(TEMPLATE_EXT_ENGINE_BINDING
     "Compile the reference SourceMod engine binding into the extension" OFF)
+option(TEMPLATE_EXT_CONVAR_BINDING
+    "Compile the SourceMod ConVar binding port (requires TEMPLATE_EXT_ENGINE_BINDING=ON; opt-in until loaded on target srcds)" OFF)
+set(TEMPLATE_EXT_SHELL_PLUGIN "template_shell.smx" CACHE STRING
+    "Thin Pawn shell filename tracked by SourceModPluginBridge")
 option(TEMPLATE_EXT_HOOK_SDK
     "Expose the prebuilt SafetyHook/Zydis static SDK as template_hook_sdk" OFF)
 set(TEMPLATE_HOOK_SDK_DIR "/opt/sm-cpp-hook-sdk" CACHE PATH
@@ -43,6 +47,31 @@ option(TEMPLATE_EXT_AUTOLOAD
     "Generate <name>.autoload next to the extension so SourceMod auto-loads it" ON)
 set(TEMPLATE_SM_API_MAX "0" CACHE STRING
     "Reject SM headers whose extension API exceeds this (0 = disabled; L4D2/SM1.12 = 8)")
+
+# sm exts info metadata (also shown in SourceMod logs and error reports).
+# Override these for a real extension; the URL is the GPL source location
+# hint users will look for.
+set(_TEMPLATE_EXT_DEFAULT_NAME "Template Extension")
+set(_TEMPLATE_EXT_DEFAULT_VERSION "1.0.0")
+set(_TEMPLATE_EXT_DEFAULT_AUTHOR "template")
+set(_TEMPLATE_EXT_DEFAULT_URL "https://github.com/icecream8086/sourcemod-cpp-ext-template")
+set(_TEMPLATE_EXT_DEFAULT_DESCRIPTION "SourceMod C++ extension template")
+set(_TEMPLATE_EXT_DEFAULT_LOGTAG "TEMPLATE")
+set(_TEMPLATE_EXT_DEFAULT_LICENSE "GPL")
+set(TEMPLATE_EXT_NAME "${_TEMPLATE_EXT_DEFAULT_NAME}" CACHE STRING
+    "Extension name reported by sm exts info")
+set(TEMPLATE_EXT_VERSION "${_TEMPLATE_EXT_DEFAULT_VERSION}" CACHE STRING
+    "Extension version reported by sm exts info")
+set(TEMPLATE_EXT_AUTHOR "${_TEMPLATE_EXT_DEFAULT_AUTHOR}" CACHE STRING
+    "Extension author reported by sm exts info")
+set(TEMPLATE_EXT_URL "${_TEMPLATE_EXT_DEFAULT_URL}" CACHE STRING
+    "Extension/source URL reported by sm exts info (GPL source location hint)")
+set(TEMPLATE_EXT_DESCRIPTION "${_TEMPLATE_EXT_DEFAULT_DESCRIPTION}" CACHE STRING
+    "Extension description reported by sm exts info")
+set(TEMPLATE_EXT_LOGTAG "${_TEMPLATE_EXT_DEFAULT_LOGTAG}" CACHE STRING
+    "Extension log tag reported by sm exts info")
+set(TEMPLATE_EXT_LICENSE "${_TEMPLATE_EXT_DEFAULT_LICENSE}" CACHE STRING
+    "Extension license reported by sm exts info")
 
 set(SM_SDK_DIR "" CACHE PATH "SourceMod source tree (contains public/ and sourcepawn/)")
 set(HL2SDK_DIR "" CACHE PATH "hl2sdk-l4d2 source tree")
@@ -86,6 +115,11 @@ if(WIN32 AND TEMPLATE_EXT_ENGINE_BINDING)
     message(FATAL_ERROR
         "TEMPLATE_EXT_ENGINE_BINDING is not yet supported by the Windows "
         "extension target; disable it for the first Windows functional build.")
+endif()
+if(TEMPLATE_EXT_CONVAR_BINDING AND NOT TEMPLATE_EXT_ENGINE_BINDING)
+    message(FATAL_ERROR
+        "TEMPLATE_EXT_CONVAR_BINDING=ON requires TEMPLATE_EXT_ENGINE_BINDING=ON "
+        "(the ConVar binding is compiled into template_binding).")
 endif()
 if(TEMPLATE_LIFETIME_FULL AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR

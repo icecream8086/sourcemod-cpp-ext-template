@@ -6,6 +6,8 @@ function(template_add_check_all)
             template_tests smoke_dispatch template_path_tests smoke_edge
             third_party_tests async_log_tests contract_tests worker_pool_tests
             strong_type_tests scope_exit_tests protocol_kernel_tests
+            shell_session_tests log_sink_core_tests composite_sink_tests
+            sourcemod_log_sink_host_tests convar_tests convar_binding_host_tests
             template_hot_tests
             ingress_runtime_tests ingress_public_header_tests
             host_callback_provider_tests ingress_vertical_host_tests

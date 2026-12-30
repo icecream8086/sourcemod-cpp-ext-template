@@ -1,0 +1,21 @@
+{
+  "id": "shell",
+  "name": "Template Thin Shell",
+  "version": "1.0.0",
+  "source": "template_shell.sp",
+  "smx": "template_shell.smx",
+  "artifact": "template-plugin-shell",
+  "compiler": {
+    "archive_url": "https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7268-linux.tar.gz",
+    "archive_sha256": "cddbf9f07df9d25d11359ea81694c3b823e9a83d67bbbb3270fb40bfcf43d9ff"
+  },
+  "package": {
+    "artifact": "template-plugin-shell-package",
+    "name": "template-plugin-shell",
+    "smx_destination": "install/addons/sourcemod/plugins/template_shell.smx",
+    "files": {
+      "readme.txt": "readme.txt",
+      "template_shell.sp": "install/addons/sourcemod/scripting/template_shell.sp"
+    }
+  }
+}
