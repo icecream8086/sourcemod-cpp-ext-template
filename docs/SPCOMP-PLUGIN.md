@@ -109,24 +109,19 @@ python3 scripts/smx_tool.py package plugins/hello dist/plugins/hello.smx \
 
 ## 纯插件不使用 C++ 扩展构建图
 
-```text
-spcomp64（固定版本的外部工具）
-        │
-        ▼
-plugins/<plugin>/<source>.sp + SourceMod include
-        │
-        ▼
-dist/plugins/<plugin>.smx   （构建 artifact，跨平台）
-        │
-        ▼
-plugin.json layout + package files → dist/packages/<name>.zip
+```mermaid
+flowchart TD
+    spcomp["spcomp64（固定版本的外部工具）"] --> src["plugins/插件名/源文件.sp + SourceMod include"]
+    src --> smx["dist/plugins/插件名.smx（构建 artifact，跨平台）"]
+    smx --> zip["plugin.json layout + package files<br/>dist/packages/包名.zip"]
 ```
 
 `.smx` 不进入 `template_contracts → template_base → template_runtime →
 template_ext` 的 CMake/链接 DAG。若插件调用扩展 native，只是运行时依赖：
 
-```text
-plugin.smx ──运行时 native──> template_ext
+```mermaid
+flowchart LR
+    plugin["plugin.smx"] -->|运行时 native| ext["template_ext"]
 ```
 
 编译期只需要 native 声明的 `.inc` 文件，不要把扩展 `.so/.dll` 链接进插件；

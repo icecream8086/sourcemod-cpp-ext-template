@@ -2,22 +2,21 @@
 
 End-to-end host slice through the inbound path:
 
-```text
-SourceMod public callbacks (adapter compiled in binding target; fake in host tests)
-        │  IHostCallbackPort
-        ▼
-HostCallbackProvider (zero hook, Observe)        SafetyHookProvider<typed uint64(uint64,uint64)> (real inline detour)
-        │  Post (deferred) / Emit (inline GameFrame)        │  Intercept (synchronous)
-        └────────────────────────┬───────────────────────────┘
-                                 ▼
-              IngressRuntime / EngineIngress (tokens, install generations,
-              capability routing, bounded FIFO, main-thread safe point)
-                                 ▼
-              IngressHandler::OnEvent (session re-validation, handle unpack)
-                                 ▼
-              template_protocol ProtocolKernel
-              (Attach/Detach/FinishDrain, Bind/DetachHandle, NewEpoch,
-               Submit/Complete/ReclaimDone/TryCommit, TryWrite double gate)
+```mermaid
+flowchart TD
+    sm["SourceMod public callbacks（binding target 的 adapter；host 测试用 fake）"]
+    host["HostCallbackProvider（零 hook，Observe）"]
+    hook["SafetyHookProvider（typed uint64(uint64,uint64)，真实 inline detour）"]
+    ingress["IngressRuntime / EngineIngress<br/>tokens、install generations、capability routing、bounded FIFO、main-thread safe point"]
+    handler["IngressHandler::OnEvent<br/>session re-validation、handle unpack"]
+    kernel["template_protocol ProtocolKernel<br/>Attach/Detach/FinishDrain、Bind/DetachHandle、NewEpoch、Submit/Complete/ReclaimDone/TryCommit、TryWrite double gate"]
+
+    sm -->|IHostCallbackPort| host
+    sm -->|intercept| hook
+    host -->|Post deferred / Emit inline GameFrame| ingress
+    hook -->|Intercept synchronous| ingress
+    ingress --> handler
+    handler --> kernel
 ```
 
 This is a host-process test, not a real srcds run: no SourceMod extension is

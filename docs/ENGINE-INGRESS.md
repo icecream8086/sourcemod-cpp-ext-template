@@ -24,14 +24,14 @@ hook 点、订阅 handler、在安全点派发事件”从 SourceMod SDK 与 inl
 | provider 适配器 | `src/binding/ingress/` | `HostCallbackProvider`（零 hook）与 `SafetyHookProvider`（typed inline Intercept） |
 | 引擎接线 | `src/extension/composition_root.cpp` | 在启用 `TEMPLATE_EXT_ENGINE_BINDING` 时装配 host provider 与安全点驱动 |
 
-依赖方向：
+依赖方向（箭头由依赖方指向被依赖方）：
 
-```text
-include/template_ext/engine_ingress.h
-        ▲
-src/runtime/ingress/  ◄── src/binding/ingress/ ◄── SourceMod / SafetyHook / Zydis
-        ▲
-src/extension/composition_root.cpp（只做装配）
+```mermaid
+flowchart TD
+    runtime["src/runtime/ingress/"] --> contract["include/template_ext/engine_ingress.h"]
+    binding["src/binding/ingress/"] --> runtime
+    binding --> sdk["SourceMod / SafetyHook / Zydis"]
+    composition["src/extension/composition_root.cpp（只做装配）"] --> runtime
 ```
 
 - 公共头与 `template_ingress` 不 include SourceMod、HL2SDK、SafetyHook、Zydis
@@ -130,6 +130,10 @@ raw `Uninstall`/`Unsubscribe`/`UnwatchEvents` 仍保留给显式清理与 `Quara
 
 ## 4. Providers
 
+Provider 是 Source 引擎/HL2SDK 级别的通用入站能力（按 Source 引擎代际、函数
+ABI 与 gamedata/BuildID 区分），不绑定某个游戏；L4D2 只出现在 §4.3 的可选参考
+适配里，作为当前已核对的一种复现路径。
+
 ### 4.1 `HostCallbackProvider`（零 hook，默认）
 
 `src/binding/ingress/host_callback_provider.h` 提供 SDK-free 的 provider 核心，
@@ -213,6 +217,91 @@ hook point `7001`、`Damage` 的同步 `Intercept`）。它只用于 Linux i386�
 void 的 `TakeDamage` 参考路径只转发原始指针参数，事件本身不携带指针。
 `template_l4d2_reference` 是独立静态库，不链接进 `template_ext`/`template_runtime`，
 也不默认接入任何生产路径。
+
+### 4.4 SDKHooks / SourceHook vtable hook（不在覆盖范围）
+
+`SafetyHookProvider` 与 `template_l4d2_reference` 都不是通用 vtable hook 框架，
+也不替代 SDKHooks：
+
+- `SafetyHookProvider` 只支持 §4.2 列出的三种普通函数签名（U64/U32/void 指针对），
+  在目标函数入口安装 typed inline Intercept。它不识别 vtable、不按虚表索引 patch
+  实体实例、不接入 SourceHook 链，也不解引用 `this` 或参数指向的引擎对象。
+- `template_l4d2_reference` 当前只 hook L4D2 的**非虚**
+  `CBaseEntity::TakeDamage(const CTakeDamageInfo&)`；不 hook 虚函数
+  `OnTakeDamage`/`OnTakeDamage_Alive`，不做 `CTakeDamageInfo` 字段投影或 payload
+  回写，`IngressEvent` 不携带引擎指针。能力本身按 Source 引擎/HL2SDK 代际设计，
+  L4D2 仅是现有可选参考适配/复现场景，不是产品边界。
+- 现有 provider 都没有“在 pre-hook 链中读取/改写伤害参数，再让后续 hook 与引擎
+  原函数继续执行”的 payload 语义；需要这类语义时必须走引擎/SDKHooks 自己的
+  SourceHook 链（见下文），不能假装 `SafetyHookProvider` 已覆盖。
+
+**易错点：`SDKHooks_TakeDamage` 默认不经过 hook 链。** 按 SourceMod master 的
+`extensions/sdkhooks/natives.cpp` 与 master/1.12-dev 的
+`plugins/include/sdkhooks.inc`（2026-12 核对）：
+
+```cpp
+// plugins/include/sdkhooks.inc
+native void SDKHooks_TakeDamage(int entity, int inflictor, int attacker,
+        float damage, int damageType=DMG_GENERIC, int weapon=-1,
+        const float damageForce[3]=NULL_VECTOR,
+        const float damagePosition[3]=NULL_VECTOR,
+        bool bypassHooks = true);
+```
+
+实现里 `if (params[0] < 9 || params[9] != 0)` 走
+`SH_MCALL(pVictim, OnTakeDamage)(info)`，否则才用 `ICallWrapper::CreateVCall`
+做 vtable 调用。`SH_MCALL` 按 SourceHook 文档是**绕过该函数上所有 SourceHook
+hook、只调用原函数**；因此默认 `bypassHooks=true`（或不传）时，既不会触发
+SDKHooks 的 `OnTakeDamage` 回调，也不会触发下游挂在同一 SourceHook 链上的
+vtable pre-hook。要让这次伤害经过链，调用方必须显式传 `bypassHooks=false`
+（在链内用 `SH_MCALL` 调原函数时，也要明确它会跳过整条链）。不同 SourceMod
+版本/游戏实现的参数个数与 `bypassHooks` 分支可能不同（旧版本可能没有该参数），
+以所用版本源码/头文件为准。
+
+**下游报告的可行路线（模板不提供封装，需下游自行审慎实现并按所用版本核实）：**
+若 C++ 扩展需要加入与 SDKHooks 相同的 pre-hook 链，可在 `src/binding/` 内用
+SourceHook 声明与 SDKHooks 相同虚表索引的 manual hook（`SH_DECL_MANUALHOOK*`），
+在目标实体上 `SH_ADD_MANUALVPHOOK`。SDKHooks 自身正是按实体对 `OnTakeDamage`
+添加 manual vtable hook（`extensions/sdkhooks/extension.cpp` 中
+`SH_ADD_MANUALVPHOOK(OnTakeDamage, pEnt, ..., false)`），同一虚表项上的 hook
+共享 SourceHook 的链，而不是 `EngineIngress` 的 handler 列表。主要风险：
+
+- **与 SDKHooks 聚合语义一致**：按 SourceMod 1.12-dev
+  `extensions/sdkhooks/extension.cpp` 的 `HandleOnTakeDamageHook`，SDKHooks 对同一
+  实体/类型的 Pawn 回调列表**逐个全部执行**，用 `res >= ret` 记录最大结果
+  （`Pl_Handled` > `Pl_Changed` > `Pl_Continue`），最后映射为
+  `MRES_SUPERCEDE`（Handled）/`MRES_HANDLED`（Changed）/`MRES_IGNORED`；当结果
+  为 `Pl_Changed` 时把修改后的 attacker/inflictor/damage/... 写回
+  `CTakeDamageInfoHack`。下游 vhook 是链上的独立节点：返回 `MRES_SUPERCEDE`
+  会截断链上后续节点（包括 SDKHooks 的回调列表）与引擎原函数，破坏“所有回调
+  仍执行”；要保持 SDKHooks 语义应返回 `MRES_IGNORED` 让后续节点/原函数继续，
+  或按需 `MRES_HANDLED`/`MRES_OVERRIDE`，并遵守 SourceHook 的顺序与 MRES 规则。
+- **顺序与结果**：链序决定谁先 `SUPERCEDE`、`META_RESULT_*` 看到什么。下游 hook
+  若在 SDKHooks 之后，SDKHooks 已 `SUPERCEDE` 时下游不会被调用；若在之前，能先
+  看到原始 payload，但不得截断链。下游不能把自己当作 SDKHooks 回调列表的一员
+  参与其“全部执行/取最大”的聚合；需要观察 SDKHooks 最终结果时要单独核对链序。
+- **ABI/版本门禁**：vtable 索引、`CTakeDamageInfo` 布局以及
+  `OnTakeDamage`/`OnTakeDamage_Alive` 的虚表位置属于具体 Source 引擎代际/游戏，
+  来自 gamedata（如 `sdkhooks.games`）并随 build-id/二进制变化；必须按
+  gamedata/BuildID 校验，不能硬编码或跨版本外推。
+- **生命周期**：`SH_ADD_MANUALVPHOOK` 返回的 hook id 必须像 SDKHooks 一样在实体
+  销毁/扩展卸载时用 `SH_REMOVE_HOOK_ID` 移除；回调中不得卸载 hook、分配/阻塞或
+  让异常穿入引擎，也不要在回调里重入 SDKHooks 的 hook 注册/卸载。
+- **SourceHook 环境**：需要 SourceMod 扩展 SDK 的 SourceHook 头与接口
+  （`sourcehook.h`/`ISourceHook` 路由）及对应的 `SH_DECL_MANUALHOOK*` 声明；
+  这是 SDKHooks 同级的能力，不是本模板 `SafetyHookProvider` 的扩展点。
+
+以上路线来自下游报告与 SourceMod 源码核对（master `natives.cpp` 与
+1.12-dev `extension.cpp`/`sdkhooks.inc`）；模板没有实现或验证过该路线，也不
+提供 `SH_ADD_MANUALVPHOOK`/`SH_MCALL` 或 `CTakeDamageInfo` 投影的封装。下游
+如确需实现，应放在自己的 `src/binding/`，自行完成 gamedata/BuildID 门禁、
+回滚、生命周期与主机侧测试，并保持默认 fail-closed；不要修改
+`SafetyHookProvider` 的签名假设来模拟 vtable hook。
+
+核对来源（2026-12）：[SourceMod master `extensions/sdkhooks/natives.cpp`](https://github.com/alliedmodders/sourcemod/blob/master/extensions/sdkhooks/natives.cpp)、
+[1.12-dev `extensions/sdkhooks/extension.cpp`](https://github.com/alliedmodders/sourcemod/blob/1.12-dev/extensions/sdkhooks/extension.cpp)、
+[`plugins/include/sdkhooks.inc`](https://github.com/alliedmodders/sourcemod/blob/master/plugins/include/sdkhooks.inc)、
+[SourceHook Development（`SH_CALL`/`SH_MCALL` 绕过 hooks）](https://wiki.alliedmods.net/SourceHook_Development)。
 
 ## 5. 接线示例
 
@@ -330,6 +419,11 @@ auto lease = runtime->Install(MakeL4D2TakeDamageInstallRequest(session, &handler
 - **L4D2 参考路径**：无 `OnTakeDamage` vtable hook、无 `CTakeDamageInfo` payload
   投影、无字节签名回退；stripped 或无匹配 BuildID 的服务器按 fail-closed 拒绝。
   非参考函数、真实客户端高频伤害和其它服务器构建未经证实，不应外推。
+- **SDKHooks / SourceHook vtable hook**：不在 `SafetyHookProvider` 或
+  `template_l4d2_reference` 覆盖范围（无 vtable hook、无 payload 回写）；与
+  SDKHooks 同链的 `SH_ADD_MANUALVPHOOK`/`SH_MCALL` 路线及
+  `SDKHooks_TakeDamage` 默认 `bypassHooks=true` 会绕过整条 hook 链的语义需按
+  SourceMod/引擎版本核实，详见 §4.4。模板不提供该封装。
 - **Host 回调**：GameFrame 与 ServerActivated 依赖真实引擎仍调用对应接口；
   客户端事件需要实际连接产生；休眠/晚加载/其他游戏版本未单独验证。`GameFrame`
   安全点依赖引擎持续驱动。

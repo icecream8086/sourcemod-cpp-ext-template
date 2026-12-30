@@ -54,10 +54,14 @@ sharesys->AddNatives(myself, g_Natives);
 - 如果确实要 `CGlobalVars`：定义 `SMEXT_CONF_METAMOD`，实现
   `SDK_OnMetamodLoad`，并检查 `ismm->GetCGlobals()` 非空。
 
-## 5. Timer 比 GameFrame 可靠
+## 5. Timer 与 GameFrame 都受休眠/空服影响
 
-无玩家时 L4D2 会 hibernation，`AddGameFrameHook` 不一定跑；`ITimerSystem` 的
-0.1 s timer 可以在空服继续 pump。
+无玩家/休眠（例如 L4D2 的 hibernation 场景）时 `AddGameFrameHook` 不一定跑；
+下游反馈在 `frames=0` 的空服/休眠场景下 `RequestFrame` 与 timer 同样不推进。
+`ITimerSystem` 的 0.1 s timer 在部分空服场景可以继续 pump，但这取决于 Source
+引擎代际与游戏版本，不能把它当作唯一的启动/生效路径。启动期能立即做的 apply
+应在 attach/engage 或显式 native 路径完成；timer/game-frame 只做兜底，并保留
+不依赖帧推进的触发。
 
 ```cpp
 sharesys->RequestInterface(SMINTERFACE_TIMERSYS_NAME,
@@ -128,6 +132,25 @@ handler 引用；`WatchEvents` 返回 `EngineEventLease`。热路径既可以按
 `event_kinds::Damage`）提供准备/运行接线；它不嵌入 BuildID 或服务器地址，
 不会自动接入 `template_ext`，payload 投影与 `OnTakeDamage` vtable hook 也尚未
 实现。API、接线示例与限制见 `docs/ENGINE-INGRESS.md`。
+
+**这些 provider 是 Source 引擎/HL2SDK 级别的通用能力，不绑定游戏；L4D2
+reference 只是当前可选的参考适配/复现场景。** 但它们只覆盖普通函数签名：
+`SafetyHookProvider` 不识别 vtable、不接入 SourceHook 链，`template_l4d2_reference`
+不做 payload 回写。**SDKHooks / SourceHook 的 vtable hook 不在覆盖范围**——例如
+`CBaseEntity::OnTakeDamage` 由 SDKHooks 按实体用 `SH_ADD_MANUALVPHOOK` 挂到
+SourceHook 链上。下游若要与 SDKHooks 同链，需在自己的 `src/binding/` 中声明
+相同虚表索引的 `SH_DECL_MANUALHOOK*` 并 `SH_ADD_MANUALVPHOOK`；同时必须理解：
+
+- `SH_MCALL` 会绕过该函数上的整条 SourceHook 链、只调原函数；
+- SDKHooks 对同一实体/类型的 Pawn 回调是逐个全部执行再聚合结果，而链上另一个
+  vhook 是独立节点，返回 `MRES_SUPERCEDE` 会截断后续节点与引擎原函数；
+- **`SDKHooks_TakeDamage` 默认 `bypassHooks=true`（SourceMod master 的参数是第 9 个；
+  旧版本按所用版本核实）时走 `SH_MCALL`，不会经过任何 SDKHooks/SourceHook 链**，
+  也不是“经过 hook 链”；要让这次伤害经过链需显式传 `bypassHooks=false`；
+- 虚表索引与 `CTakeDamageInfo` 布局必须走 gamedata/BuildID 门禁，hook 要在实体
+  销毁/卸载时移除；模板不提供该封装，需下游自行审慎实现并在目标版本上验证。
+
+细节、来源与风险清单见 `docs/ENGINE-INGRESS.md` §4.4。
 
 ## 9. `ConCommand` 注册不要照抄 `g_SMAPI`
 

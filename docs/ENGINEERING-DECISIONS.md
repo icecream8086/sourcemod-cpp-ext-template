@@ -34,8 +34,11 @@
   句柄与迟到事件被拒绝。
 - 动态 C++ 共享库的 dlopen/dlclose 不是本层职责。若未来需要二进制级替换，应在
   同一 session/handle/epoch/ticket 协议上增加 loader 适配。
-- Pawn 只保留控制面薄壳（注册 native/命令、开关、配置、查询），不在每帧/每条
-  事件上经 Pawn 回调再进 C++。现有 `Template_Distance` 继续作为控制面/兼容示例。
+- **薄 Pawn 壳**按严格标准定义：凡能由 C++ 直接完成的引擎 native 与操作，都放进
+  C++ 绑定（`EngineBinding` / `src/binding/`）；Pawn 只保留无法由 C++ 完成或不宜
+  由 C++ 完成的 SourceMod 插件级集成（插件级易失交互壳、SourcePawn 生态对接等），
+  不在每帧/每条事件上经 Pawn 回调再进 C++。现有 `Template_Distance` 继续作为
+  控制面/兼容示例；`formal/` 的形式模型以这条边界为研究前提。
 
 ## 3. 线程模型与安全点
 
@@ -191,3 +194,29 @@
 - 正式支持范围、已知例外与后续工作以本文、`docs/ENGINE-INGRESS.md`、
   `docs/architecture/PHASE4-HOT-API.md`、`docs/architecture/INTERACTION-LAYER.md`
   及各模块 README 为准。
+
+## 10. 宿主集成轮子（薄壳生命周期、ConVar、日志）
+
+- **薄壳生命周期**：`SourceModPluginBridge`（`src/binding/sourcemod_plugin_bridge.*`）
+  通过 `IPluginManager` API 8 监听 `IPluginsListener`，按配置 filename/name/serial
+  匹配薄壳；不长期保存 `IPlugin*`，不依赖 `SMEXT_ENABLE_PLUGINSYS` 全局。
+  `ShellSession`/`ShellGate`（`include/template_ext/shell_session.h`）是 SDK-free
+  单主线程状态机：默认静默；attach 产生单调不复用 generation；pause 立即失效
+  token；resume 发新 generation 并重新 engage 观察者；unload/destroy 先失效再
+  清理。`Template_ShellAttach`/`Template_ShellDetach` 是唯一 Pawn 握手入口；
+  `OnPluginLoaded` 早于 `OnPluginStart`，不自动激活；握手不校验 native 调用方
+  身份（需强认证时在 extension.cpp 用 `IPluginContext` + `IPluginManager` 校验）。
+- **ConVar**：`ConVarPort` 是 SDK-free 端口（Find/Read/Write/Watch、逐项能力、
+  RAII 租约、主线程限制、回调重入约束）；`SourceModConVarBinding` 在
+  `src/binding/` 内按 `TEMPLATE_EXT_GAME_CS2`/`L4D2` 条件编译，默认只提供
+  `create=false` 的安全路径。因 CS2 后端存在需真实运行时解析的引擎符号，
+  `TEMPLATE_EXT_CONVAR_BINDING` 默认 OFF；在目标 srcds 冒烟前不得默认启用。
+- **日志**：`EventSink` 仍是唯一诊断出口。`CompositeSink` 负责多 sink fan-out；
+  `SourceModLogSink` 在 worker 上只做过滤/渲染入有界队列，`Start()` 安装
+  `AddGameFrameHook` 于主线程 drain 到 `LogMessage`/`LogError` 与 `ConMsg`；
+  `Stop()`/析构移除 hook、清空积压并拒绝迟到 Publish。`RuntimeOptions` 默认
+  在 binding 编译时启用主机日志，失败写入 `Runtime::log_error` 并降级。
+- **sm exts info**：`SMEXT_CONF_*` 元数据由 `TEMPLATE_EXT_NAME/VERSION/AUTHOR/
+  URL/DESCRIPTION/LOGTAG/LICENSE` CMake cache 变量提供；任一为空或仍为模板默认
+  时，在 `smsdk_ext.cpp`（`-Wno-error`）产生非致命编译警告，提醒填写并通过
+  URL 暴露 GPL 源码位置。

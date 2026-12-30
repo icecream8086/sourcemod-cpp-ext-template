@@ -78,6 +78,11 @@ g_Log.Warn("queue drop count increased");
 `Publish(LogEvent{level, message})`；`AsyncLog` 实现该端口，不把 spdlog 暴露给
 业务模块。未启用日志时组合根使用 `template_ext::NullEventSink`。
 
+`TEMPLATE_EXT_ENGINE_BINDING=ON` 时，组合根还会装配 `SourceModLogSink`
+（`LogMessage`/`LogError` + 服务器控制台 `ConMsg`；worker 只入有界队列，主线程
+game frame hook 排空，见 `docs/HOST-WHEELS.md`），并可用 `CompositeSink` 与
+`AsyncLog` 组合；`AsyncLog` 的 worker 仍然绝不调用 SourceMod/引擎 API。
+
 ### 统一事件端口（`EventSink`）
 
 `include/template_ext/event_sink.h` 定义单一诊断事件族：
