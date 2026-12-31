@@ -123,6 +123,12 @@ CMake 选项：
   在 `TEMPLATE_EXT_HOOK_SDK=ON` 时提供三种显式函数签名的 typed inline
   Intercept 与共享固定 detour 槽。两者都通过私有 provider seam 接入
   `EngineIngress`，业务/内核只依赖 `engine_ingress.h`。
+- 覆盖边界：`SafetyHookProvider` 只覆盖三种普通函数签名，
+  `template_l4d2_reference` 只是 L4D2 的可选参考适配；SDKHooks/SourceHook 的
+  vtable hook、`CTakeDamageInfo` 等 payload 投影/回写都不在范围内。与 SDKHooks
+  同链的 `SH_ADD_MANUALVPHOOK`/`SH_MCALL` 路线，以及
+  `SDKHooks_TakeDamage` 默认 `bypassHooks=true` 走 `SH_MCALL` 绕过整条 hook 链
+  的语义，见 `docs/ENGINE-INGRESS.md` §4.4；模板不提供该封装。
 - 引擎能力始终 fail-closed：缺失接口、BuildID 不匹配、符号解析失败或安装
   部分失败时，不会留下半套 hook；调用方须检查 `IngressStatus` 与返回的
   `Result`/错误。

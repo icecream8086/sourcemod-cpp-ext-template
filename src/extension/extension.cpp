@@ -9,6 +9,10 @@
 #include "composition_root.h"
 #include "template_ext/ignore_exception.h"
 
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+#include "sourcemod_plugin_bridge.h"
+#endif
+
 namespace
 {
 using template_ext::LogEvent;
@@ -56,13 +60,16 @@ void SetLoadFailure(char *error, size_t maxlen) noexcept
 // Nothing here creates a private log channel.
 void ReportDiagnostic(Runtime &runtime, LogLevel level, std::string line) noexcept
 {
-    try
+    if (!runtime.host_log_active)
     {
-        g_pSM->LogMessage(myself, "%s", line.c_str());
-    }
-    catch (...)
-    {
-        template_ext::IgnoreCaughtException();
+        try
+        {
+            g_pSM->LogMessage(myself, "%s", line.c_str());
+        }
+        catch (...)
+        {
+            template_ext::IgnoreCaughtException();
+        }
     }
     try
     {
@@ -151,6 +158,32 @@ public:
                     g_Runtime, LogLevel::Warn,
                     "[template] engine ingress fail-closed: host callback ingress unavailable; Install requests are rejected");
             }
+            ReportDiagnostic(
+                g_Runtime, LogLevel::Info,
+                "[template] shell: session=" +
+                    std::to_string(g_Runtime.shell != nullptr ? 1 : 0) +
+                    " bridge=" +
+                    std::to_string(g_Runtime.shell_bridge != nullptr ? 1 : 0) +
+                    " host_log=" +
+                    std::to_string(g_Runtime.host_log_active ? 1 : 0));
+#if defined(TEMPLATE_EXT_CONVAR_BINDING)
+            if (g_Runtime.convars != nullptr)
+            {
+                const template_ext::ConVarStatus convar_status =
+                    g_Runtime.convars->Status();
+                const template_ext::ConVarCapabilities convar_caps =
+                    g_Runtime.convars->Capabilities();
+                ReportDiagnostic(
+                    g_Runtime, LogLevel::Info,
+                    "[template] convars: verified=" +
+                        std::to_string(convar_status.verified ? 1 : 0) +
+                        " find=" + std::to_string(convar_caps.find ? 1 : 0) +
+                        " read=" + std::to_string(convar_caps.read ? 1 : 0) +
+                        " write=" + std::to_string(convar_caps.write ? 1 : 0) +
+                        " watch=" + std::to_string(convar_caps.watch ? 1 : 0) +
+                        " detail=" + convar_status.detail);
+            }
+#endif
 #endif
         }
         catch (...)
@@ -214,10 +247,50 @@ public:
             return 0;
         return sp_ftoc(out);
     }
+
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+    static cell_t Native_ShellAttach(IPluginContext *, const cell_t *)
+    {
+        try
+        {
+            if (g_Runtime.shell_bridge == nullptr)
+                return 0;
+            const template_ext::Result<template_ext::ShellToken> attached =
+                g_Runtime.shell_bridge->Attach();
+            return attached.has_value() ? 1 : 0;
+        }
+        catch (...)
+        {
+            template_ext::IgnoreCaughtException();
+            return 0;
+        }
+    }
+
+    static cell_t Native_ShellDetach(IPluginContext *, const cell_t *)
+    {
+        try
+        {
+            if (g_Runtime.shell_bridge == nullptr)
+                return 0;
+            const template_ext::Result<void> detached =
+                g_Runtime.shell_bridge->Detach();
+            return detached.has_value() ? 1 : 0;
+        }
+        catch (...)
+        {
+            template_ext::IgnoreCaughtException();
+            return 0;
+        }
+    }
+#endif
 };
 
 sp_nativeinfo_t g_Natives[] = {
     {"Template_Distance", TemplateExtension::Native_Distance},
+#if defined(TEMPLATE_EXT_ENGINE_BINDING)
+    {"Template_ShellAttach", TemplateExtension::Native_ShellAttach},
+    {"Template_ShellDetach", TemplateExtension::Native_ShellDetach},
+#endif
     {nullptr, nullptr},
 };
 

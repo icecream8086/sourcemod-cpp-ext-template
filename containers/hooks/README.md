@@ -11,20 +11,15 @@ reference image instead of reimplementing them:
 
 `containers/hooks/Containerfile` copies that idea for the template:
 
-```text
-localhost/bucket-build:dev-http-c23-uv   reference image: supplies
-   /opt/sdk/sourcemod/public/safetyhook  SafetyHook + Zydis sources
-              │  (offline build: clang -m32/-m64 + clang++ -std=c++23 -m32/-m64 + ar)
-              ▼
-/opt/sm-cpp-hook-sdk/
-  include/safetyhook.hpp, safetyhook/*.hpp, expected.hpp, Zydis.h
-  lib/linux32/libsafetyhook.a, libZydis.a
-  lib/linux64/libsafetyhook.a, libZydis.a
-  share/licenses/...
-  BUILD-INFO.txt
-              │
-              ▼
-localhost/sm-cpp-hook-sdk:23 = localhost/sm-cpp-sdk:cs2-64 + the hook SDK
+```mermaid
+flowchart TD
+    ref["localhost/bucket-build:dev-http-c23-uv<br/>reference image：/opt/sdk/sourcemod/public/safetyhook 提供 SafetyHook + Zydis 源码"]
+    build["离线构建：clang -m32/-m64 + clang++ -std=c++23 -m32/-m64 + ar"]
+    wheel["/opt/sm-cpp-hook-sdk/<br/>include：safetyhook.hpp、safetyhook 头文件、expected.hpp、Zydis.h<br/>lib/linux32、lib/linux64 静态库<br/>share/licenses、BUILD-INFO.txt"]
+    image["localhost/sm-cpp-hook-sdk:23<br/>= localhost/sm-cpp-sdk:cs2-64 + hook SDK"]
+    ref --> build
+    build --> wheel
+    wheel --> image
 ```
 
 The wheel is a standalone static asset exposed as the `template_hook_sdk`

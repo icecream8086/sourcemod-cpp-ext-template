@@ -9,32 +9,27 @@
 
 ## 模块与依赖方向
 
-```text
-                         ┌────────────────────────┐
-                         │  template_contracts    │  INTERFACE，零 link 依赖
-                         │  Result/Error、Clock、  │  稳定端口 + 强类型
-                         │  TaskExecutor、EventSink│
-                         └───────┬────────┬───────┘
-                                 │        │
-              ┌──────────────────▼──┐  ┌──▼────────────────────┐
-              │ template_base       │  │ template_platform     │
-              │ ISA 原语/选择策略   │  │ WorkerPool、SystemClock│
-              │ (受保护内核)        │  │ (适配器)               │
-              └──────────┬──────────┘  └──────────┬────────────┘
-                         │                        │
-                         └──────────┬─────────────┘
-                                    ▼
-                         template_runtime (INTERFACE)
-                         base + platform，测试/扩展的聚合
-                                    ▲
-                    ┌───────────────┴────────────────┐
-                    │                                │
-             template_ext                 template_async_log
-             extension.cpp                  AsyncLog（spdlog 适配器）
-             composition_root.cpp          可选的额外适配器，按需链接
-                    │
-             template_binding（可选，TEMPLATE_EXT_ENGINE_BINDING=ON）
-             src/binding/，唯一允许 SDK/engine 头的模块
+依赖方向（箭头由消费者指向被依赖 target）：
+
+```mermaid
+flowchart TD
+    ext["template_ext（SHARED）<br/>SourceMod 生命周期 / native 翻译 / 组合根"]
+    binding["template_binding（可选）<br/>唯一允许 SDK/engine 头的模块"]
+    async_log["template_async_log（可选）<br/>AsyncLog / spdlog 适配器"]
+    runtime["template_runtime（INTERFACE）<br/>base + platform 聚合"]
+    base["template_base（STATIC）<br/>ISA 原语 / 分发策略（受保护内核）"]
+    platform["template_platform（STATIC）<br/>WorkerPool / SystemClock（适配器）"]
+    contracts["template_contracts（INTERFACE）<br/>零 link 依赖：Result/Error、Clock、TaskExecutor、EventSink"]
+
+    ext --> runtime
+    ext -.-> binding
+    ext -.-> async_log
+    runtime --> base
+    runtime --> platform
+    binding --> contracts
+    async_log --> contracts
+    base --> contracts
+    platform --> contracts
 ```
 
 | target | 类型 | 职责 | 允许依赖 |
@@ -44,7 +39,7 @@
 | `template_platform` | `STATIC` | 系统时钟（头文件）与 `WorkerPool` | `template_contracts`、`Threads::Threads` |
 | `template_async_log` | `STATIC` | `AsyncLog`：spdlog 的文件日志适配器 | `template_contracts`、`Threads::Threads`、私有 spdlog |
 | `template_runtime` | `INTERFACE` | 测试/扩展聚合：`template_base` + `template_platform` | 仅聚合上述内核与平台 target |
-| `template_binding` | `STATIC`（可选） | 唯一的引擎交互实现：`SourceModEngineBinding` | `template_contracts` + 私有 SDK include |
+| `template_binding` | `STATIC`（可选） | 唯一的引擎/SDK 绑定实现：`SourceModEngineBinding`、`SourceModPluginBridge`、`SourceModConVarBinding`（opt-in）与 `SourceModLogSink` | `template_contracts` + 私有 SDK include |
 | `template_ext` | `SHARED` | SourceMod 生命周期、native 参数翻译、组合根 | `template_runtime`，可选 `template_async_log` / `template_binding` |
 
 依赖只能从外向内：**内核/平台永远不链接适配器，也不链接 `template_runtime`**。
@@ -215,6 +210,27 @@ SDK 生命周期胶水和 native 翻译所需的 `smsdk_ext.h`。
 `src/extension/` 里再加一个可选的 `*_view_model` / `*_view`；
 那是交互层的事，不要反向污染 `template_contracts` 和内核。
 
+## 薄 Pawn 壳边界
+
+“薄 Pawn 壳”按严格标准定义：**凡能由 C++ 直接完成的引擎 native 与操作，都放进
+C++ 绑定（`EngineBinding` / `src/binding/` 及对应扩展 native 实现）；Pawn 只保留
+无法由 C++ 完成或不宜由 C++ 完成的 SourceMod 插件级集成**（插件级易失交互壳与
+SourcePawn 生态对接等）。
+
+- 判断标准是“这件事能否或是否应当在 C++ 直接完成”，不是“原插件在哪里写就在哪里
+  保留”；薄壳不能成为把引擎调用、热路径或状态机留在 Pawn 再转发的理由。
+- `src/extension/` 只做 SourceMod 生命周期、native 参数翻译和组合根；
+  `src/binding/` 是唯一接触 SDK/engine 的模块，引擎 native 与操作在绑定层完成。
+- `formal/` 的形式模型以这条边界为研究前提（重逻辑、持久状态与能由 C++ 直接
+  完成的引擎操作归 C++ 域，Pawn 只保留插件级易失控制壳），见
+  `docs/ENGINEERING-DECISIONS.md` 与 `formal/hot-reload/SPEC.md`。
+- 宿主集成轮子：`TEMPLATE_EXT_ENGINE_BINDING=ON` 时装配 `SourceModPluginBridge`
+  + `ShellSession`（默认静默，`Template_ShellAttach`/`Detach` 握手，暂停/卸载自动
+  失效，重载重新同步）与 `SourceModLogSink`（`LogMessage`/`LogError` + 控制台，
+  主线程游戏帧 drain，可经 `CompositeSink` 与 `AsyncLog` 组合，见
+  `docs/HOST-WHEELS.md`）。ConVar 端口通过 `TEMPLATE_EXT_CONVAR_BINDING=ON`
+  显式启用，能力/后端失败 fail-closed，默认关闭直至目标 srcds 冒烟验证。
+
 ## RAII 与生命周期模型（来自 lobby-guard）
 
 lobby-guard 的做法是把“谁拥有资源、何时释放、失败时回滚”写进类型和析构函数，
@@ -249,6 +265,57 @@ lobby-guard 的做法是把“谁拥有资源、何时释放、失败时回滚�
 `Status().verified == false` 或 capability 为 false 时，上层必须保持 fail-closed，
 不得绕过绑定直接碰 SDK/engine 全局。
 
+### 三类角色与类型架构的保证边界
+
+生命周期先按角色选表达，再谈具体类型：
+
+| 角色 | 推荐表达 | 约束 |
+|---|---|---|
+| 所有者 | `std::unique_ptr`、值对象（必要时 `shared_ptr`） | 决定析构时机与销毁顺序 |
+| 长期观察者 | `std::weak_ptr` 或 ID + generation/句柄（如协议 `SlotMeta`/`Epoch`、`IngressInstallLease`） | 不得保存裸引用/裸指针；使用前 `lock()` 或验活，失效即放弃 |
+| 临时借用 | `T&`、`std::span`、`std::string_view` | 只在本次调用/当前 tick 内有效，禁止存入对象、回调或队列 |
+
+```mermaid
+flowchart LR
+    owner["所有者<br/>unique_ptr / 值对象 / shared_ptr"]
+    observer["长期观察者<br/>weak_ptr 或 句柄 + generation"]
+    borrow["临时借用<br/>T 引用 / span / string_view"]
+    resource["被拥有对象"]
+
+    owner -->|拥有并决定析构| resource
+    observer -.->|使用前验活 / lock| resource
+    borrow -.->|仅本次调用或当前 tick| resource
+```
+
+箭头：实线表示所有权，虚线表示借用/观察。
+
+设计落点：
+
+- 回调/事件订阅返回 RAII 租约或 token，析构/显式释放时自动注销；`EngineIngress`
+  的安装/订阅租约在 handler 派发期间不得析构。见 `docs/ENGINE-INGRESS.md`。
+- 容器和对象图不暴露长期元素引用：长期身份用句柄 + generation，或把元素放进
+  稳定存储（`unique_ptr` 元素、固定池/arena），不要把 `vector` 元素引用或迭代器
+  存进回调、跨 tick 持有。
+- 值语义与不可变数据优先；异步任务拥有数据或持有弱引用，不按引用捕获后逃逸；
+  超时/取消走 `TaskExecutor`/`CancellationToken`。
+- API 删除危险重载：返回引用/指针且寿命依赖 `*this`/入参时标
+  `STRICT_LIFETIMEBOUND`，只借用调用期的指针标 `STRICT_NOESCAPE`，不返回指向
+  临时对象的视图。
+- 热路径例外：`HotView`/`HotCommandSink`/`HotTickArena` 禁止
+  `shared_ptr`/`weak_ptr`，改用 `noexcept` 函数指针 + `void* context`，生命周期
+  由调用方契约保证；热层明确不承诺调用方违约时零悬垂。见
+  `docs/architecture/PHASE4-HOT-API.md`。
+
+**保证边界：** 类型架构能把大部分常见悬垂——长期观察者保存裸引用、回调按引用
+捕获后逃逸、容器修改/销毁后继续使用旧引用——从“随处可能发生的意外”压缩成
+“少数明确边界上的可审计问题”。但 C++ 类型系统不编码借用关系，架构约束对编译器
+往往只是约定：仍可能经 `get()` 取出裸指针长期保存，或绕过标注与租约。因此文档
+不承诺“仅靠类型架构就能完全避免悬垂”；残余风险靠 `-Wlifetime-safety`/`-Werror`/
+sanitizer、生命周期标注、代码审查和边界验证兜底。Rust 安全代码的借用检查更接近
+根除，但 `unsafe`、FFI/C 回调、自引用结构体与 `Pin`、异步取消等边界仍需单独证明
+健全性；本仓走的是 C++ 的“难以写出 + 工具拦截 + 人工审计”路径，形式模型只覆盖
+状态语义，不证明内存安全（见 `formal/README.md`）。
+
 ## 新增模块的检查清单
 
 1. 契约放 `include/template_ext/`，只依赖标准库/其他契约；更新
@@ -260,25 +327,3 @@ lobby-guard 的做法是把“谁拥有资源、何时释放、失败时回滚�
 4. 装配只在 `src/extension/composition_root.cpp`（或下游的 composition root）。
 5. 新的 include/链接例外先改脚本规则并补 `--self-test`，再改代码。
 6. 跑 `ctest`（含两项架构测试）、32 位、sanitizer 和 `check_isa`。
-
-## 与 lobby-guard 的关系
-
-- 吸收了 `lifetime.hpp` 的全部标注宏、`ScopeExit` 回滚、`IgnoreCaughtException()`、
-  `WorkerPool` 的 RAII 关闭/构造回滚、`EngineBinding` 端口与 binding-only 的
-  SDK/engine include 边界，以及 `SmTaskExecutor` 的“回调用句柄校验、析构取消”
-  思路（在模板的 worker 池里体现为 `RequestStop()` 清队列 + `Join()` 幂等）。
-- 没有照搬 lobby-guard 的 MatchFlow G4 策略、SafetyHook/Zydis、`SmTaskExecutor`
-  一次性 timer 或 `SourceModLogSink`；那些是它的领域/运行时专属实现。
-- 模板的参考 `SourceModEngineBinding` 只演示通过公开 `playerhelpers` 接口订阅
-  客户端生命周期事件；没有 hook、没有手写偏移、没有绕过 gamedata 验证。
-
-## 与 bucket-sync 的差异
-
-- bucket-sync 的 `StorageBackend`、`HttpTransport`、OpenDAL、libcurl、
-  所有权仓库和强类型 `TargetPath/StateKey/...` 是它的领域内容；模板没有
-  对应业务，因此不复制这些接口或依赖。
-- 模板沿用 `template_base`、`template_async_log` 这些下游已经认识的
-  target 名；新增的是 `template_contracts`、`template_platform`、
-  `template_runtime` 以及统一的契约头。
-- `AsyncLog` 仍是可选适配器；不启用 `TEMPLATE_EXT_ASYNC_LOG` 时扩展不
-  链接 spdlog/线程池，只保留可注入的端口类型。

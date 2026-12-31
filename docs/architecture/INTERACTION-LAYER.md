@@ -36,9 +36,12 @@ tests/interaction/
 
 依赖方向固定为：
 
-```text
-View（src/extension 或下游适配器） → Controller → Application → 公开端口/领域
-                                             └─ 输出纯值 ViewModel（Controller/View 只读）
+```mermaid
+flowchart LR
+    view["View（src/extension 或下游适配器）"] --> controller["Controller"]
+    controller --> app["Application"]
+    app --> ports["公开端口 / 领域"]
+    app -.->|输出纯值| vm["ViewModel（Controller/View 只读）"]
 ```
 
 - **View** 留在 `src/extension/extension.cpp` 或下游自己的 `src/extension/`：

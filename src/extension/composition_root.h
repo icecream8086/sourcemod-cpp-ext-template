@@ -1,15 +1,23 @@
 #pragma once
 
 #include "template_ext/distance.h"
+#include "template_ext/convar_port.h"
 #include "template_ext/engine_binding.h"
 #include "template_ext/engine_ingress.h"
 #include "template_ext/event_sink.h"
 #include "template_ext/path_types.h"
 #include "template_ext/result.h"
+#include "template_ext/shell_session.h"
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+
+namespace template_ext::binding
+{
+class SourceModPluginBridge;
+}
 
 namespace template_ext::extension
 {
@@ -22,6 +30,16 @@ struct RuntimeOptions
 {
     bool force_scalar = false;
     std::optional<LogPath> log_path;
+    // Host log sink (only when the reference binding is compiled in).
+    // Level filtering applies to every sink; sourcemod_log maps to
+    // SourceMod LogMessage/LogError, console_log prints to the server console.
+    bool sourcemod_log = true;
+    bool console_log = true;
+    LogLevel log_level = LogLevel::Info;
+    // Thin-shell plugin filename. nullopt selects the compiled default
+    // (TEMPLATE_EXT_DEFAULT_SHELL_PLUGIN); an empty string disables shell
+    // lifecycle tracking.
+    std::optional<std::string> shell_plugin;
 };
 
 // Application-visible runtime produced by the composition root. Besides the
@@ -48,12 +66,23 @@ struct Runtime
     // composition_root.cpp. Destroyed before `engine` on SDK_OnUnload, which
     // tears down installs/providers and unregisters host callbacks.
     std::unique_ptr<EngineIngress> ingress;
+    // SDK-free thin-shell session gate and SourceMod plugin lifecycle bridge.
+    // `shell` is created before `shell_bridge` and destroyed after it;
+    // Shutdown() invalidates the session before unregistering the listener.
+    std::unique_ptr<ShellSession> shell;
+    std::unique_ptr<template_ext::binding::SourceModPluginBridge> shell_bridge;
+    // Capability-gated ConVar port (null when unavailable/uncompiled).
+    std::unique_ptr<ConVarPort> convars;
 #endif
     // Always non-null in a live Runtime (moved-from/after Shutdown: null).
     std::unique_ptr<EventSink> event_sink;
     // Set when a requested log sink could not be created (not compiled in or
     // AsyncLog::Start failed); the runtime then keeps the NullEventSink.
     std::optional<Error> log_error;
+    // True when the SourceMod log/console sink was started. extension.cpp
+    // skips its direct g_pSM->LogMessage fallback in that case to avoid
+    // duplicating every load diagnostic.
+    bool host_log_active = false;
 
     Runtime();
     ~Runtime();

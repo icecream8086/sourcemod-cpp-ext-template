@@ -40,20 +40,15 @@
 
 ## 依赖方向与分层职责
 
-```text
-View（src/extension/... 或下游自己的 src/extension）
-  │  调用 / 读取
-  ▼
-Controller（外部输入 → Application 调用；无 SDK、无业务规则、无渲染）
-  │
-  ▼
-Application（用例编排；只依赖 include/template_ext/ 公开端口与领域）
-  │
-  ▼
-公开端口 / 领域（Clock、EventSink、TaskExecutor、EngineBinding、EngineIngress…）
+```mermaid
+flowchart TD
+    view["View（src/extension/... 或下游自己的 src/extension）"] -->|调用 / 读取| controller["Controller（外部输入 → Application 调用）<br/>无 SDK、无业务规则、无渲染"]
+    controller --> app["Application（用例编排）<br/>只依赖 include/template_ext/ 公开端口与领域"]
+    app --> ports["公开端口 / 领域<br/>Clock、EventSink、TaskExecutor、EngineBinding、EngineIngress…"]
+    app -.->|输出纯值| vm["ViewModel（Controller/View 只读）"]
+```
 
 ViewModel 是 Application 的输出值（纯值），Controller/View 只读。
-```
 
 - **View** 仍由 `src/extension/extension.cpp` 或下游自己的 `src/extension/` 承担；
   `interaction/` 不 include SDK、不直接产出 Pawn 输出。

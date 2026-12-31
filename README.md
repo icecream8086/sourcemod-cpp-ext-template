@@ -9,6 +9,9 @@ A reusable template for SourceMod C++ extensions with:
 - **kernel-style module boundaries** (`template_contracts` ports, `template_base` kernel, `src/platform` adapters, composition root in `src/extension`; enforced by CTest architecture checks) — see `docs/ARCHITECTURE.md`,
 - **RAII & lifetime discipline** (`lifetime.hpp` annotations, `ScopeExit` rollback, idempotent noexcept `Shutdown`/destructors, lifetime-captured callbacks) — see `docs/ARCHITECTURE.md`,
 - **one engine port** (`EngineBinding` + `src/binding/` as the only SDK/engine-aware module; optional SourceMod client-event reference binding, fail-closed status/capabilities) — see `docs/ENGINE-SAFETY.md`,
+- **thin-shell lifecycle wheel** (`ShellGate`/`ShellSession` + `SourceModPluginBridge`): SourceMod plugin load/pause/unload/destroy events drive generation-checked session tokens, RAII observers/leases and automatic silence/resynchronisation — see `docs/HOST-WHEELS.md` and `plugins/shell/`,
+- **SourceMod log/console sink and sink fan-out**: `SourceModLogSink` renders `EventSink` events to `LogMessage`/`LogError` and the server console from the main thread; `CompositeSink` combines it with `AsyncLog` — see `docs/HOST-WHEELS.md`,
+- **opt-in ConVar port** (`TEMPLATE_EXT_CONVAR_BINDING=ON`): name-based `Find`/`Read`/`Write`/`Watch` with capability reporting and RAII watch leases; fail-closed until verified on target srcds — see `docs/HOST-WHEELS.md`,
 - **bounded async logging** (`template_ext::AsyncLog`: game thread only enqueues, a worker owns all file I/O; discard-new instead of blocking),
 - **destructive smoke tests** (unsupported ISA paths, edge sizes, forced scalar, disabled-AVX2 build, sanitizers),
 - **Z3 formal checks** for dispatch safety, completeness and algorithm invariants,
@@ -298,6 +301,12 @@ log.Stop();   // join worker in SDK_OnUnload
 Do **not** call global `spdlog::info()` from game-thread code; that is a
 synchronous sink and defeats the queue.
 
+When `TEMPLATE_EXT_ENGINE_BINDING=ON`, the composition root also offers
+`SourceModLogSink` (`LogMessage`/`LogError` + server console via `ConMsg`,
+main-thread drained from a bounded queue) and composes it with `AsyncLog` using
+`CompositeSink`. See `docs/HOST-WHEELS.md` for the thread model, level mapping
+and `RuntimeOptions` switches (`sourcemod_log`, `console_log`, `log_level`).
+
 ## RAII, lifetime, and engine binding
 
 `template_ext/lifetime.hpp` provides `STRICT_LIFETIMEBOUND`,
@@ -337,6 +346,47 @@ with `-DTEMPLATE_EXT_ENGINE_BINDING=ON` (it installs a SourceMod
 hand-written offsets; the private `src/binding/build_info.h` build-id helper is
 not part of the business include path. See `docs/ENGINE-SAFETY.md`.
 
+`TEMPLATE_EXT_ENGINE_BINDING=ON` also compiles the thin-shell lifecycle bridge
+(`TEMPLATE_EXT_SHELL_PLUGIN`, default `template_shell.smx`; the example thin
+shell is in `plugins/shell/`) and the SourceMod log/console sink. The ConVar
+port is opt-in with `-DTEMPLATE_EXT_CONVAR_BINDING=ON`; it stays default OFF
+until `Find/Read/Write/Watch` have been smoke-tested on the target srcds
+because the CS2 backend references engine symbols that are only resolved at
+runtime. Details, event mapping and limits: `docs/HOST-WHEELS.md`.
+
+`EngineBinding`, `EngineIngress`/`SafetyHookProvider`, the ConVar port and the
+log sink are Source engine/HL2SDK-generation-level capabilities (the ConVar port
+is keyed by the classic Source 1 `ICvar`/`ConVar` vs Source 2
+`ConVarRefAbstract` ABI), not tied to a particular game; L4D2 is only the current reference
+adapter/reproduction path. `SourceModConVarBinding` attaches lazily and retries
+on the main thread when `g_pCVar` is published after `SDK_OnLoad`.
+`SafetyHookProvider` covers only three explicit plain-function signatures:
+SDKHooks/SourceHook vtable hooks, payload write-back, and
+`SDKHooks_TakeDamage`'s `bypassHooks=true` default (`SH_MCALL` skips the whole
+hook chain) are outside its scope — see `docs/ENGINE-INGRESS.md` §4.4.
+
+**Empty-server / `+map` / hibernation smoke-test notes** (details in
+`docs/HOST-WHEELS.md`):
+
+- `+map` and empty-server startup may load SourceMod plugins late; a late
+  extension cannot match the earlier shell load, and `OnConfigsExecuted` may be
+  delayed or not fire at all (a downstream report mentions `sm_internal 1`;
+  this is not verified here — check the SourceMod version/game you use).
+- With no players / hibernation, frames may not advance (`frames=0`):
+  `RequestFrame`, timers and game-frame hooks do not run. Anything that depends
+  on a forward/timer/game frame — including the `SourceModLogSink` main-thread
+  drain — must not be the only path for startup state or log lines to appear.
+- Attach happens before cfg/`AutoExecConfig` execution, so values read in
+  `OnShellEngage` may still be defaults. Apply what can be applied immediately,
+  keep configuration values behind an idempotent `ApplyConfig()` that re-reads
+  current values on every available trigger (`OnConfigsExecuted`, `OnMapStart`,
+  cvar change, explicit native), and keep an attach-time snapshot / explicit
+  native fallback when no frame or forward runs.
+- For tests, enable a map/config (non-empty, non-hibernating server), verify
+  frames actually advance (for example a game-frame tick count and drained log
+  lines), and separately cover empty-server `+map`, late plugin load and
+  `frames=0`/hibernation cases.
+
 The third-party hook wheel (SafetyHook + Zydis, the same libraries used by
 `sourcemod-lobby-guard`) is an optional image layer:
 `sudo -n -u smdev bash scripts/build-hook-sdk-image.sh` builds
@@ -368,6 +418,9 @@ cmake --build --preset extension-cs2-64 \
 cmake --preset extension-cs2-64-binding
 cmake --build --preset extension-cs2-64-binding \
   --target template_ext check_glibc check_abi check_package -j
+
+# Optional ConVar binding (requires the EngineBinding variant above):
+cmake --preset extension-cs2-64-binding -DTEMPLATE_EXT_CONVAR_BINDING=ON
 ```
 
 `check_abi` is the load gate: static libstdc++, no `CXXABI_*`, explicit
@@ -377,6 +430,13 @@ See `docs/ABI.md`.
 
 The output is `template.ext.2.l4d2.so` (32-bit i386) with
 `-static-libgcc -static-libstdc++` and `--strip-debug`.
+
+`sm exts info` metadata comes from CMake cache variables (`TEMPLATE_EXT_NAME`,
+`TEMPLATE_EXT_VERSION`, `TEMPLATE_EXT_AUTHOR`, `TEMPLATE_EXT_URL`,
+`TEMPLATE_EXT_DESCRIPTION`, `TEMPLATE_EXT_LOGTAG`, `TEMPLATE_EXT_LICENSE`).
+Leaving any field empty or at its template default prints a non-fatal compile
+warning from the SDK glue; the URL doubles as the GPL source-location hint.
+See `docs/HOST-WHEELS.md`.
 
 ## ISA dispatch pattern
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本仓是 **SourceMod C++ 扩展模板**，供后续扩展复用（32/64 位、L4D2 与其他 SM 游戏）。修改前先读 `docs/ISA.md`、`docs/ABI.md` 与 `README.md`；接引擎/SDKHooks 前读 `docs/ADAPTER.md`。
+本仓不是普通的 SourceMod C++ 扩展（只把引擎能力封装成几个小接口供 SourcePawn 调用），而是一个 **C++ 子系统模板**：在 SourceMod 宿主内构建一套 SDK-free、现代 C++ 的子系统——内核、运行时、引擎绑定与热路径放在 C++，性能与生命周期设计参考 Metamod——SourceMod 作为最外层集成适配层，用来复用现有插件/native/事件/配置生态。本仓供后续扩展复用（32/64 位、L4D2 与其他 SM 游戏）。修改前先读 `docs/ISA.md`、`docs/ABI.md` 与 `README.md`；接引擎/SDKHooks 前读 `docs/ADAPTER.md`。
 
 ## 快速命令
 
@@ -117,6 +117,11 @@ master 头文件会生成 extension API 11，服务器直接拒载。
    多步获取资源用 `template_ext::MakeScopeExit` 做回滚，成功后再 `Release()`；
    析构/回调清理回调必须 `noexcept`。`WorkerPool`、`AsyncLog`、`EngineBinding`
    的析构必须自行关闭/注销，卸载路径可重入。
+   长期观察者不得保存裸引用/裸指针：用 `weak_ptr` 或句柄 + generation，使用前
+   验活；`T&`/`span`/`string_view` 只在本次调用/当前 tick 有效。三类角色与
+   “类型架构只能降低风险、不是绝对保证”的边界见 `docs/ARCHITECTURE.md` 的
+   “三类角色与类型架构的保证边界”；热路径按
+   `docs/architecture/PHASE4-HOT-API.md` 的借用规则（不使用 `shared_ptr`/`weak_ptr`）。
 8. **引擎交互**：唯一端口是 `EngineBinding`（`include/template_ext/engine_binding.h`）。
    只有 `src/binding/` 可以 include SDK/engine 头或引用 `playerhelpers` /
    `g_pCVar` / `ICvar` / `ConVar` / `gameconfs` / `FindVar` / timer 等引擎符号；
@@ -141,10 +146,25 @@ master 头文件会生成 extension API 11，服务器直接拒载。
   `EngineIngress` 公共端口与 `IngressEvent`/租约。热 handler、observer 和
   timer 回调不得分配、格式化字符串、抛异常或保存引擎指针。细节见
   `docs/ENGINE-INGRESS.md` 与 `docs/architecture/PHASE4-HOT-API.md`。
+- `TEMPLATE_EXT_ENGINE_BINDING=ON` 额外编译 `SourceModPluginBridge` +
+  `ShellSession`（默认静默；薄壳用 `Template_ShellAttach`/`Template_ShellDetach`
+  握手，暂停/卸载/销毁自动失效，重载重新同步；`TEMPLATE_EXT_SHELL_PLUGIN`
+  默认 `template_shell.smx`，示例见 `plugins/shell/`）与 `SourceModLogSink`
+  （主线程 drain 到 `LogMessage`/`LogError` 与 `ConMsg`，可经 `CompositeSink`
+  与 `AsyncLog` 组合）。ConVar 端口显式 opt-in：
+  `TEMPLATE_EXT_CONVAR_BINDING=ON`（默认 OFF，未在目标 srcds 冒烟验证前不要
+  默认开启）；`SourceModConVarBinding` 延迟初始化，`g_pCVar` 可能晚于
+  `SDK_OnLoad` 发布，`Status()`/首次使用会在主线程重新探测。宿主轮子是
+  Source 引擎/HL2SDK 代际级别的通用能力，不绑定具体游戏。用法、线程/异常
+  契约与边界见 `docs/HOST-WHEELS.md`。
 - SafetyHook/Zydis 与 L4D2 reference binding 都是显式 opt-in：配置
   `-DTEMPLATE_EXT_HOOK_SDK=ON` 并设置 `TEMPLATE_HOOK_SDK_DIR` 指向包含
   `include/safetyhook.hpp`、`include/Zydis.h` 及当前架构静态库的目录。
   `template_l4d2_reference` 仅用于 Linux 32 位参考路径，不进入默认扩展。
+  两者都只覆盖普通函数签名（`SafetyHookProvider` 三种 typed inline Intercept）；
+  SDKHooks/SourceHook 的 vtable hook、payload 回写不在覆盖范围，与 SDKHooks
+  同链的 `SH_ADD_MANUALVPHOOK`/`SH_MCALL` 路线与
+  `SDKHooks_TakeDamage` 的 `bypassHooks` 语义见 `docs/ENGINE-INGRESS.md` §4.4。
 - `interaction/` 是可选的 MVC 示例层，默认 OFF，只由
   `TEMPLATE_BUILD_INTERACTION=ON` 的测试 target 编译；内核、适配器和绑定
   不得 include 或链接它。规则见 `docs/architecture/INTERACTION-LAYER.md`。
@@ -161,6 +181,106 @@ SMX 包（要求 verified commit、校验 checksum）。扩展包目录 root 在
 `packaging/extension-layout.json` 配置，插件包目录在
 `plugins/<name>/plugin.json` 配置；workflow 不硬编码游戏目录。
 
+## 从 SourcePawn 插件迁移
+
+**普通插件不要迁。** SourcePawn 大多面向过程，现有 `.sp` 不能照搬成 C++；即使有
+Clang 23 的 strict/lifetime 检查和 sanitizer，直译也只会得到“C with classes”——
+没有了原版 Pawn 虚拟机的越界检查、运行时错误中止和插件级隔离兜底，native 崩溃会
+直接带倒整个进程。模板用 RAII（`unique_ptr`/值语义/`ScopeExit`/租约）取代手工
+内存管理，严格模式（`-Werror`、`-Wlifetime-safety`、sanitizer）能拦住大量生命
+周期错误；但类型与所有权设计仍要靠人——契约漏标生命周期、空指针、回调捕获失效、
+错误跨线程借用，照样会变成垂悬引用或段错误崩溃。它应当按**标准内核模块**的范式
+来写：稳定端口、显式所有权、错误经返回码传回、热路径不分配不抛异常；而不是普通
+插件逻辑的逐行翻译。因此开发成本非常高，只适合确有性能、状态机或跨插件共享需求
+的核心模块，不应作为普通插件的默认去向。
+
+**“薄 Pawn 壳”的严格定义：** 凡能由 C++ 直接完成的引擎 native 与操作，都放进
+C++ 绑定（`EngineBinding` / `src/binding/` 及对应扩展 native 实现），不得留在
+Pawn 里再转发；Pawn 只保留无法由 C++ 完成或不宜由 C++ 完成的 SourceMod 插件级
+集成（插件级易失交互壳、SourcePawn 生态对接等）。判断标准是“这件事能否或是否
+应当在 C++ 直接完成”，不是“原插件写在哪里就留在哪里”；薄壳不能成为把引擎调用、
+热路径或状态机留在 Pawn 的理由。`formal/` 的形式模型也以这条边界为研究前提
+（见 `formal/hot-reload/SPEC.md` 与 `docs/ENGINEERING-DECISIONS.md`）。
+
+确有核心模块需要下沉时，按这个顺序做：
+
+1. **先切边界，不切代码**：SourcePawn 插件继续作为插件级集成入口（命令、事件、
+   配置与行为兼容），但凡能由 C++ 直接完成的引擎 native 与操作一律下沉到 C++
+   绑定，稳定的热点、状态机或共享数据面做成 C++ native；不要一次重写整个插件。
+   纯 SourcePawn 插件继续走 `scripts/smx_tool.py`，见 `docs/SPCOMP-PLUGIN.md`。
+2. **先定契约与所有权**：在 `include/template_ext/` 定义 SDK-free 的强类型端口与
+   数据布局（`std::span`、固定容量、`Result<T>`/`ErrorKind`、句柄 + epoch），写清
+   每个指针/引用的生命周期；热路径不得保存引擎指针或跨 tick 借用。
+3. **引擎访问只走绑定层**：业务逻辑不得 include SDK 头；引擎符号、偏移与回调收进
+   `src/binding/` 的 `EngineBinding` 实现，经 gamedata + build-id 门禁，缺接口或
+   校验失败保持 fail-closed（见 `docs/ENGINE-SAFETY.md`）。native 参数翻译留在
+   `src/extension/`，字符串参数用 `NativeString`，不得裸 `reinterpret_cast`。
+4. **按内核模块约束热路径**：热 handler/observer/timer 不分配、不格式化字符串、
+   不抛异常、不阻塞；日志走 `AsyncLog`，回调与订阅按 `lifetime.hpp` 标注，多步
+   注册失败用 `ScopeExit` 回滚，析构/卸载可重入。
+5. **先在宿主侧验证，再进游戏**：用 mock 端口和零 hook 的 `HostCallbackProvider`
+   写 CTest（含非法输入、空值、销毁竞态），通过 32/64 位 sanitizer、QEMU 降级、
+   `verify` 与 `scripts/check-lifetime.sh`。真实 `srcds` 验收放在独立测试服、独立
+   游戏进程里，**同一服务器同一时刻只允许一套实现生效**：不要新旧插件并行加载，
+   更不要让两边同时注册同名 native 或处理同一事件——那是注册冲突和数据竞争，不是
+   灰度。切换靠重启决定加载旧插件还是新扩展；行为对比用相同回放/输入分别在独立
+   运行间进行，核对日志与状态快照后再切生产，回滚同样通过停机换回旧插件完成。
+6. **接受更高的维护门槛**：迁移后的模块按 C++ 内核代码评审和维护，需要现代
+   C++、并发、生命周期与 ABI 基础；团队不具备这些能力时，留在 SourcePawn 更安全。
+
+**Pawn 侧生命周期红线：**
+
+- Pawn 没有 RAII：`HookEvent` handle 只在安装成功后有效；`OnPluginEnd`/热切换/
+  错误清理只注销实际安装成功的句柄，禁止对未安装或已释放的 handle 无条件
+  `UnhookEvent`（会抛 native error 并中断后续清理）。需要由 generation 统一
+  失效的事件/干预应下沉到 C++ ingress 租约；模板当前不包装 Pawn 级 `HookEvent`。
+- **会话 engaged 不等于外部配置就绪。** `Template_ShellAttach` 触发的
+  `OnShellEngage`（在薄壳 `OnPluginStart` 内，晚加载也会执行）是建立会话生命周期/
+  订阅/资源/监听与幂等初始 apply 的入口；但 attach 早于 cfg/`AutoExecConfig` 执行，
+  `OnShellEngage` 里按名读到的 ConVar 可能仍是默认值（下游实测），不得当作最终
+  配置。外部配置相关值必须由幂等的 `ApplyConfig()` 在可用触发上**重新读取**当前
+  值并应用：`OnConfigsExecuted`、`OnMapStart`、ConVar 变更回调、显式 native 等都
+  可调用它；每次重读、不缓存“最终值”，缺失/类型不符/未验证 fail-closed。
+- **不要只挂 `OnConfigsExecuted`，也不要假定 attach 时 cvar 已最终。** 空服、
+  `+map` 启动、休眠、晚加载或配置未执行时上述 forward 可能不及时/不触发（下游
+  报告可能需 `sm_internal 1`，按所用 SourceMod 版本/游戏实测）；
+  `SourceModPluginBridge` 只转发插件生灭，不转发 `OnConfigsExecuted`。空服/休眠/
+  `frames=0` 时 `RequestFrame`/timer/game-frame 不推进，依赖它们的轮子（含
+  `SourceModLogSink` 的 drain）不能作为启动生效/日志出现的唯一路径；立即能做的
+  设置与至少一次幂等 apply 要在 engage/显式 native 路径上完成，并保留多触发兜底。
+
+## 建模方法：数据交互与性能优化分开
+
+**数据交互的正确性和性能优化是两件事，不能互相替代证据。**
+
+- 数据交互（类型、所有权、协议状态机、native/引擎边界、生命周期）问的是“行为
+  对不对”：用 `formal/` 的 Lean/TLA+ 模型、`verify/` 的 Z3 检查、契约测试与门禁
+  证明。它们不建模性能，也不能拿来说明缓存收益。
+- 性能优化问的是“在特定工作负载下快不快”：用 trace、benchmark、模拟器和 PMU
+  测量。它不证明正确性，不能因为基准通过就省略正确性验证；热路径零分配、无异常
+  等属于纪律约束，是否有收益仍要单独测量。
+- 当前 `formal/README.md` 明确不建模性能；`bench/hot/README.md` 只给固定合成
+  工作负载的统计，且没有 PMU/cache 命中数据；`template_hot` 默认不进入生产链接。
+  不要把“形式模型通过”或“benchmark 变快”当成对方领域的结论。
+
+### 局部性建模（追求极限性能时才做）
+
+把“某类实体发生一次后大概率会再发生”这样的业务直觉变成可证伪的假设：
+
+1. **先量化假设**：从真实事件 trace 统计 `P(同一实体在 K 次事件内再次出现)` 与
+   无条件基线、头部实体占比和访问间隔分布；没有明显提升就不要做软件缓存。
+2. **用 reuse distance 选容量**：对每次访问计算两次访问同一实体之间出现过的
+   不同实体数，离线画出“容量 → 命中率”曲线并取拐点；同时估算 working set 是否
+   已能放进现有硬件缓存。
+3. **区分局部性来源**：时间局部性靠按实体缓存跨 tick/事件复用的状态（键用句柄 +
+   epoch，断线、回合重置、卸载时失效）；空间局部性靠热字段连续打包（AoS 单实体
+   查找、SoA 扫描）、按 cache line 对齐、热冷拆分。
+4. **缓存不是权威数据**：容量固定、热路径零分配，miss 必须回退到权威存储且不得
+   改变语义；正确性仍由契约测试与形式模型负责。
+5. **最后真机验证**：先离线模拟策略（direct-mapped/LRU 等），实现后用固定核与
+   频率、多次重复的 A/B 和 `perf`（cycles、instructions、cache/branch misses）
+   判断是否真降；工作集本就很小或瓶颈不在访存时，不要加软件缓存。
+
 ## 不允许做的事
 
 1. **不要**加全局 `-mavx2` / `-march=native`（CMake 拦截显式 flag；发行版默认可能仍是 x86-64-v3，发布构建请用目标基线工具链）；
@@ -175,6 +295,7 @@ SMX 包（要求 verified commit、校验 checksum）。扩展包目录 root 在
 10. **不要**硬编码引擎偏移/指针解引用；业务只依赖 `EngineBinding` 端口，具体 SDK/engine/签名/回调/校验全部放 `src/binding/`；`src/binding/build_info.h` 的 build-id 校验只在绑定内部使用，未知 build/接口缺失必须保持 fail-closed；见 `docs/ENGINE-SAFETY.md`；
 11. **不要**用 GCC 做门禁或发布构建——模板只支持 Clang 23 strict；GCC 配置时会告警，且没有 lifetime/bounds 检查；
 12. **不要**把引用/回调存进长寿命对象却不加 `STRICT_LIFETIME_CAPTURE_BY_THIS`；不要在析构/`SDK_OnUnload` 里让异常或裸 `join()` 逃逸；不要用空 catch 吞异常（用 `IgnoreCaughtException()`）；
+13. **不要**在文档里手绘 ASCII 框图/流程图/时序图/关系图——统一用 `mermaid` 代码块，保证 GitHub 可直接渲染；目录树、命令输出等非图内容可用普通代码块。
 
 ## 新增原语 / ISA 变体
 
@@ -216,6 +337,7 @@ SMX 包（要求 verified commit、校验 checksum）。扩展包目录 root 在
 - [ ] 可选 SDK 接口宏（`SMEXT_ENABLE_*`）写在 `src/smsdk_config.h`，不写在 `extension.cpp`
 - [ ] 发布前做过一次真实 srcds 加载（`sm exts list` 无 `<FAILED>`）
 - [ ] 日志能看出探测结果与实际选择
+- [ ] `sm exts info` 元数据（`TEMPLATE_EXT_NAME/VERSION/AUTHOR/URL/DESCRIPTION/LOGTAG/LICENSE`）已填写，编译时没有模板占位符警告；URL 提供 GPL 源码入口
 - [ ] 文档/AGENTS 同步
 
 ## 常见坑
@@ -230,6 +352,8 @@ SMX 包（要求 verified commit、校验 checksum）。扩展包目录 root 在
 - 在 worker/engine 回调里让异常逃逸 → 触发 `std::terminate` 或穿进引擎；边界 catch 后调用 `IgnoreCaughtException()`。
 - 多步注册中途失败留下半套 listener/hook → 用 `ScopeExit` 回滚，成功后才 `Release()`。
 - 回调里捕获局部变量引用、对象已析构仍被调用 → 构造/订阅处标 `STRICT_LIFETIME_CAPTURE_BY_THIS`，并让订阅对象在析构时注销。
+- 把 `SDKHooks_TakeDamage`（默认 `bypassHooks=true`）当成会经过 SourceHook/SDKHooks vtable hook → 它走 `SH_MCALL` 跳过整条链；要走链需显式 `bypassHooks=false`（按 SourceMod/引擎版本核实，见 `docs/ENGINE-INGRESS.md` §4.4）。
+- 在 `OnShellEngage` 中把读到的 ConVar 当最终配置 → attach 早于 cfg 执行，读到的可能仍是默认值；用幂等 `ApplyConfig()` 在 `OnConfigsExecuted`/`OnMapStart`/cvar change/显式 native 等多个触发上重读，并保留空服/`frames=0` 兜底。
 
 ## Native 字符串参数（2026-12-01）
 

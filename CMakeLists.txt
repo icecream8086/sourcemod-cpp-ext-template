@@ -286,6 +286,60 @@ if(BUILD_TESTING)
     template_warnings(async_log_tests)
     add_test(NAME async_log COMMAND async_log_tests)
 
+    add_executable(log_sink_core_tests tests/logging/test_log_sink_core.cpp)
+    target_link_libraries(log_sink_core_tests PRIVATE template_contracts)
+    template_bounds_enforced(tests/logging/test_log_sink_core.cpp)
+    template_warnings(log_sink_core_tests)
+    add_test(NAME log_sink_core COMMAND log_sink_core_tests)
+
+    add_executable(composite_sink_tests tests/logging/test_composite_sink.cpp)
+    target_link_libraries(composite_sink_tests PRIVATE template_contracts)
+    template_bounds_enforced(tests/logging/test_composite_sink.cpp)
+    template_warnings(composite_sink_tests)
+    add_test(NAME composite_sink COMMAND composite_sink_tests)
+
+    # Compiles the real binding translation unit against the fake SDK, so no
+    # SourceMod/HL2SDK installation is needed.
+    add_executable(sourcemod_log_sink_host_tests
+        tests/logging/test_sourcemod_log_sink_host.cpp)
+    target_link_libraries(sourcemod_log_sink_host_tests PRIVATE
+        template_contracts Threads::Threads)
+    target_include_directories(sourcemod_log_sink_host_tests PRIVATE
+        include src/binding)
+    target_include_directories(sourcemod_log_sink_host_tests SYSTEM PRIVATE
+        tests/logging/fake_sdk)
+    template_bounds_enforced(tests/logging/test_sourcemod_log_sink_host.cpp)
+    template_warnings(sourcemod_log_sink_host_tests)
+    add_test(NAME sourcemod_log_sink_host
+        COMMAND sourcemod_log_sink_host_tests)
+
+    add_executable(convar_tests
+        tests/convar/test_convar_main.cpp
+        tests/convar/test_convar_port.cpp
+        tests/convar/test_convar_lease.cpp)
+    target_link_libraries(convar_tests PRIVATE template_contracts)
+    target_include_directories(convar_tests PRIVATE tests/convar)
+    template_bounds_enforced(
+        tests/convar/test_convar_main.cpp
+        tests/convar/test_convar_port.cpp
+        tests/convar/test_convar_lease.cpp)
+    template_warnings(convar_tests)
+    add_test(NAME convar_port COMMAND convar_tests)
+
+    # Real SourceModConVarBinding lazy-init/retry state machine compiled
+    # against a minimal fake classic Source 1 ICvar/ConVar SDK on the host.
+    add_executable(convar_binding_host_tests
+        tests/convar/test_convar_binding_lazy.cpp)
+    target_link_libraries(convar_binding_host_tests PRIVATE
+        template_contracts Threads::Threads)
+    target_include_directories(convar_binding_host_tests PRIVATE
+        tests/convar tests/convar/fake_sdk src/binding)
+    target_compile_definitions(convar_binding_host_tests PRIVATE
+        TEMPLATE_EXT_GAME_L4D2=1)
+    template_bounds_enforced(tests/convar/test_convar_binding_lazy.cpp)
+    template_warnings(convar_binding_host_tests)
+    add_test(NAME convar_binding_host COMMAND convar_binding_host_tests)
+
     add_executable(contract_tests tests/test_contracts.cpp)
     target_link_libraries(contract_tests PRIVATE template_contracts)
     template_bounds_enforced(tests/test_contracts.cpp)
@@ -313,6 +367,20 @@ if(BUILD_TESTING)
     template_bounds_enforced(tests/test_scope_exit.cpp)
     template_warnings(scope_exit_tests)
     add_test(NAME scope_exit COMMAND scope_exit_tests)
+
+    # Thin-shell session gate / observers / leases plus the SDK-free
+    # SourceMod plugin bridge core.
+    add_executable(shell_session_tests
+        tests/shell_session/test_shell_session.cpp
+        tests/support/alloc_counter.cpp)
+    target_link_libraries(shell_session_tests PRIVATE template_contracts)
+    target_include_directories(shell_session_tests PRIVATE
+        src/binding tests/support)
+    template_bounds_enforced(
+        tests/shell_session/test_shell_session.cpp
+        tests/support/alloc_counter.cpp)
+    template_warnings(shell_session_tests)
+    add_test(NAME shell_session COMMAND shell_session_tests)
 
     # Hot-path protocol kernel tests: header-only template exercised by six
     # TUs covering session/resources, handles/epoch, jobs/tickets, commit
@@ -840,12 +908,32 @@ if(TEMPLATE_BUILD_EXTENSION)
             endif()
         endif()
 
+        if(TEMPLATE_EXT_GAME STREQUAL "")
+            if(TEMPLATE_ARCH STREQUAL "64")
+                set(_template_effective_game "cs2")
+            else()
+                set(_template_effective_game "l4d2")
+            endif()
+        else()
+            set(_template_effective_game "${TEMPLATE_EXT_GAME}")
+        endif()
+        if(_template_effective_game STREQUAL "cs2")
+            set(_template_ext_game_macro TEMPLATE_EXT_GAME_CS2=1)
+        elseif(_template_effective_game STREQUAL "l4d2")
+            set(_template_ext_game_macro TEMPLATE_EXT_GAME_L4D2=1)
+        else()
+            set(_template_ext_game_macro "")
+        endif()
+
         if(TEMPLATE_EXT_ENGINE_BINDING)
             # Only this target may include engine/SDK headers or touch engine
             # globals. It links contracts only; domain modules never see it.
             add_library(template_binding STATIC
                 src/binding/sourcemod_engine_binding.cpp
-                src/binding/ingress/sourcemod_host_callback.cpp)
+                src/binding/ingress/sourcemod_host_callback.cpp
+                src/binding/sourcemod_plugin_bridge.cpp
+                src/binding/sourcemod_convar_binding.cpp
+                src/binding/sourcemod_log_sink.cpp)
             target_link_libraries(template_binding PUBLIC template_contracts)
             target_link_libraries(template_binding PRIVATE
                 template_ingress_host)
@@ -860,9 +948,16 @@ if(TEMPLATE_BUILD_EXTENSION)
                 "${HL2SDK_DIR}/public"
                 "${HL2SDK_DIR}/public/engine"
                 "${HL2SDK_DIR}/public/tier1"
+                "${HL2SDK_DIR}/public/tier0"
+                "${HL2SDK_DIR}/public/mathlib"
+                "${HL2SDK_DIR}/public/vstdlib"
                 "${HL2SDK_DIR}/public/game/server")
             target_compile_definitions(template_binding PRIVATE
                 TEMPLATE_EXT_ENGINE_BINDING=1)
+            if(NOT _template_ext_game_macro STREQUAL "")
+                target_compile_definitions(template_binding PRIVATE
+                    ${_template_ext_game_macro})
+            endif()
             if(TEMPLATE_EXT_HOOK_SDK)
                 target_link_libraries(template_binding PRIVATE template_hook_sdk)
                 target_compile_definitions(template_binding PRIVATE
@@ -876,7 +971,10 @@ if(TEMPLATE_BUILD_EXTENSION)
                 ${TEMPLATE_TARGET_FLAGS} -pthread)
             template_bounds_enforced(
                 src/binding/sourcemod_engine_binding.cpp
-                src/binding/ingress/sourcemod_host_callback.cpp)
+                src/binding/ingress/sourcemod_host_callback.cpp
+                src/binding/sourcemod_plugin_bridge.cpp
+                src/binding/sourcemod_convar_binding.cpp
+                src/binding/sourcemod_log_sink.cpp)
             template_warnings(template_binding)
         endif()
 
@@ -884,18 +982,62 @@ if(TEMPLATE_BUILD_EXTENSION)
             src/extension/extension.cpp
             src/extension/composition_root.cpp
             "${SM_SDK_DIR}/public/smsdk_ext.cpp")
+        # sm exts info metadata comes from the CMake cache (TemplateOptions).
+        # If any field is empty or still the template default, signal a
+        # placeholder so smsdk_ext.cpp (compiled with -Wno-error) prints a
+        # visible compile warning without failing strict -Werror builds.
+        set(_template_ext_unfilled "")
+        if(TEMPLATE_EXT_NAME STREQUAL "" OR TEMPLATE_EXT_NAME STREQUAL "${_TEMPLATE_EXT_DEFAULT_NAME}")
+            list(APPEND _template_ext_unfilled NAME)
+        endif()
+        if(TEMPLATE_EXT_VERSION STREQUAL "" OR TEMPLATE_EXT_VERSION STREQUAL "${_TEMPLATE_EXT_DEFAULT_VERSION}")
+            list(APPEND _template_ext_unfilled VERSION)
+        endif()
+        if(TEMPLATE_EXT_AUTHOR STREQUAL "" OR TEMPLATE_EXT_AUTHOR STREQUAL "${_TEMPLATE_EXT_DEFAULT_AUTHOR}")
+            list(APPEND _template_ext_unfilled AUTHOR)
+        endif()
+        if(TEMPLATE_EXT_URL STREQUAL "" OR TEMPLATE_EXT_URL STREQUAL "${_TEMPLATE_EXT_DEFAULT_URL}")
+            list(APPEND _template_ext_unfilled URL)
+        endif()
+        if(TEMPLATE_EXT_DESCRIPTION STREQUAL "" OR TEMPLATE_EXT_DESCRIPTION STREQUAL "${_TEMPLATE_EXT_DEFAULT_DESCRIPTION}")
+            list(APPEND _template_ext_unfilled DESCRIPTION)
+        endif()
+        if(TEMPLATE_EXT_LOGTAG STREQUAL "" OR TEMPLATE_EXT_LOGTAG STREQUAL "${_TEMPLATE_EXT_DEFAULT_LOGTAG}")
+            list(APPEND _template_ext_unfilled LOGTAG)
+        endif()
+        if(TEMPLATE_EXT_LICENSE STREQUAL "" OR TEMPLATE_EXT_LICENSE STREQUAL "${_TEMPLATE_EXT_DEFAULT_LICENSE}")
+            list(APPEND _template_ext_unfilled LICENSE)
+        endif()
+        target_compile_definitions(template_ext PRIVATE
+            "SMEXT_CONF_NAME=\"${TEMPLATE_EXT_NAME}\""
+            "SMEXT_CONF_VERSION=\"${TEMPLATE_EXT_VERSION}\""
+            "SMEXT_CONF_AUTHOR=\"${TEMPLATE_EXT_AUTHOR}\""
+            "SMEXT_CONF_URL=\"${TEMPLATE_EXT_URL}\""
+            "SMEXT_CONF_DESCRIPTION=\"${TEMPLATE_EXT_DESCRIPTION}\""
+            "SMEXT_CONF_LOGTAG=\"${TEMPLATE_EXT_LOGTAG}\""
+            "SMEXT_CONF_LICENSE=\"${TEMPLATE_EXT_LICENSE}\"")
+        if(_template_ext_unfilled)
+            target_compile_definitions(template_ext PRIVATE
+                TEMPLATE_EXT_SM_EXTS_INFO_PLACEHOLDER=1)
+        endif()
         # The extension is an adapter over the runtime aggregate. It gets the
         # kernel and platform implementations once, as static libraries with
         # hidden visibility, instead of recompiling the core translation units.
         target_link_libraries(template_ext PRIVATE template_runtime)
         if(TEMPLATE_EXT_ENGINE_BINDING)
             target_compile_definitions(template_ext PRIVATE
-                TEMPLATE_EXT_ENGINE_BINDING=1)
+                TEMPLATE_EXT_ENGINE_BINDING=1
+                "TEMPLATE_EXT_DEFAULT_SHELL_PLUGIN=\"${TEMPLATE_EXT_SHELL_PLUGIN}\"")
+            if(TEMPLATE_EXT_CONVAR_BINDING)
+                target_compile_definitions(template_ext PRIVATE
+                    TEMPLATE_EXT_CONVAR_BINDING=1)
+            endif()
             target_link_libraries(template_ext PRIVATE template_binding)
         endif()
         # SDK glue is third-party code: keep -Werror for our sources only.
         set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
-            PROPERTIES COMPILE_OPTIONS "-Wno-error")
+            PROPERTIES COMPILE_OPTIONS "-Wno-error"
+                       COMPILE_DEFINITIONS "TEMPLATE_EXT_SM_EXTS_INFO_WARN_TU=1")
         # SourcePawn hands the native an untyped `const cell_t *params`; the
         # single raw-pointer read is isolated by a local pragma in extension.cpp
         # (documented exemption). All other project sources stay enforced.
